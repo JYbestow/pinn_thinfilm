@@ -1,0 +1,28 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE files
+.idea/
+.vscode/
+
+# Generated datasets
+data/*
+data_*/
+!data/.gitkeep
+
+# Generated training results and model weights
+results/*
+results_*/
+!results/.gitkeep
+*.pt
+
+# Matplotlib/runtime cache and logs
+.cache/
+*.log
+
