@@ -200,17 +200,13 @@ python src/stage2_experiments.py --data-dir data --results-dir results/stage2 --
 python src/stage2_experiments.py --data-dir data --results-dir results/stage2
 ```
 
-可调参数示例：
+PowerShell 中推荐直接使用一行命令，避免换行符写错：
 
 ```bash
-python src/stage2_experiments.py ^
-  --data-dir data ^
-  --results-dir results/stage2 ^
-  --epochs 100 ^
-  --alphas 0,0.01,0.1,1,10 ^
-  --noise-levels 0.01,0.03,0.05 ^
-  --thicknesses 50,100,200,300,400,500
+python src/stage2_experiments.py --data-dir data --results-dir results/stage2 --epochs 100 --alphas "0,0.01,0.1,1,10" --noise-levels "0.01,0.03,0.05" --thicknesses "50,100,200,300,400,500"
 ```
+
+如果一定要在 PowerShell 中分多行，续行符是反引号 `` ` ``，不是 `^`。
 
 阶段 2 会保存以下表格：
 
