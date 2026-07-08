@@ -412,7 +412,7 @@ def parse_float_list(value):
 def main():
     parser = argparse.ArgumentParser(description="运行阶段 2：单层膜完整实验验证。")
     parser.add_argument("--data-dir", type=str, default="data")
-    parser.add_argument("--results-dir", type=str, default="results")
+    parser.add_argument("--results-dir", type=str, default="results/stage2")
     parser.add_argument("--num-samples", type=int, default=10000)
     parser.add_argument("--num-points", type=int, default=512)
     parser.add_argument("--epochs", type=int, default=100)

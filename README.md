@@ -137,7 +137,12 @@ SiO2 膜厚范围：50-500 nm
 ```text
 pinn_thinfilm/
 |-- data/
+|   `-- .gitkeep
+|-- docs/
+|   `-- PROJECT_LOG.md
 |-- results/
+|   |-- .gitkeep
+|   `-- stage2/
 |-- src/
 |   |-- tmm.py
 |   |-- dataset.py
@@ -146,8 +151,7 @@ pinn_thinfilm/
 |   |-- train_pinn.py
 |   |-- evaluate.py
 |   `-- stage2_experiments.py
-|-- README.md
-`-- PROJECT_LOG.md
+`-- README.md
 ```
 
 ## 安装依赖
@@ -187,13 +191,13 @@ python src/evaluate.py --data-dir data --results-dir results
 一键运行阶段 2：
 
 ```bash
-python src/stage2_experiments.py --data-dir data --results-dir results --epochs 100 --batch-size 128 --retrain
+python src/stage2_experiments.py --data-dir data --results-dir results/stage2 --epochs 100 --batch-size 128 --retrain
 ```
 
 如果模型已经训练过，不想重新训练，可以去掉 `--retrain`：
 
 ```bash
-python src/stage2_experiments.py --data-dir data --results-dir results
+python src/stage2_experiments.py --data-dir data --results-dir results/stage2
 ```
 
 可调参数示例：
@@ -201,7 +205,7 @@ python src/stage2_experiments.py --data-dir data --results-dir results
 ```bash
 python src/stage2_experiments.py ^
   --data-dir data ^
-  --results-dir results ^
+  --results-dir results/stage2 ^
   --epochs 100 ^
   --alphas 0,0.01,0.1,1,10 ^
   --noise-levels 0.01,0.03,0.05 ^
@@ -211,35 +215,35 @@ python src/stage2_experiments.py ^
 阶段 2 会保存以下表格：
 
 ```text
-results/stage2_clean_metrics.csv
-results/stage2_alpha_metrics.csv
-results/stage2_noise_metrics.csv
+results/stage2/stage2_clean_metrics.csv
+results/stage2/stage2_alpha_metrics.csv
+results/stage2/stage2_noise_metrics.csv
 ```
 
 阶段 2 会保存以下图片：
 
 ```text
-results/stage2_tmm_spectra.png
-results/stage2_alpha_metrics.png
-results/stage2_thickness_scatter_nn_vs_pinn.png
-results/stage2_spectrum_reconstruction_nn_vs_pinn.png
-results/stage2_nn_loss.png
-results/stage2_pinn_alpha_0_loss.png
-results/stage2_pinn_alpha_0p01_loss.png
-results/stage2_pinn_alpha_0p1_loss.png
-results/stage2_pinn_alpha_1_loss.png
-results/stage2_pinn_alpha_10_loss.png
+results/stage2/stage2_tmm_spectra.png
+results/stage2/stage2_alpha_metrics.png
+results/stage2/stage2_thickness_scatter_nn_vs_pinn.png
+results/stage2/stage2_spectrum_reconstruction_nn_vs_pinn.png
+results/stage2/stage2_nn_loss.png
+results/stage2/stage2_pinn_alpha_0_loss.png
+results/stage2/stage2_pinn_alpha_0p01_loss.png
+results/stage2/stage2_pinn_alpha_0p1_loss.png
+results/stage2/stage2_pinn_alpha_1_loss.png
+results/stage2/stage2_pinn_alpha_10_loss.png
 ```
 
 阶段 2 会保存以下模型：
 
 ```text
-results/stage2_nn.pt
-results/stage2_pinn_alpha_0.pt
-results/stage2_pinn_alpha_0p01.pt
-results/stage2_pinn_alpha_0p1.pt
-results/stage2_pinn_alpha_1.pt
-results/stage2_pinn_alpha_10.pt
+results/stage2/stage2_nn.pt
+results/stage2/stage2_pinn_alpha_0.pt
+results/stage2/stage2_pinn_alpha_0p01.pt
+results/stage2/stage2_pinn_alpha_0p1.pt
+results/stage2/stage2_pinn_alpha_1.pt
+results/stage2/stage2_pinn_alpha_10.pt
 ```
 
 ## 快速冒烟测试
@@ -248,8 +252,7 @@ results/stage2_pinn_alpha_10.pt
 
 ```bash
 python src/dataset.py --output-dir data_smoke --num-samples 120
-python src/stage2_experiments.py --data-dir data_smoke --results-dir results_smoke --epochs 1 --batch-size 32 --retrain
+python src/stage2_experiments.py --data-dir data_smoke --results-dir results_smoke/stage2 --epochs 1 --batch-size 32 --retrain
 ```
 
 1 个 epoch 只用于检查程序链路，误差通常较大；正式结果应使用完整数据和更多训练轮数。
-
