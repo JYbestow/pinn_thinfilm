@@ -1,0 +1,88 @@
+"""生成 Air / SiO2 / TiO2 / Si 双层膜仿真数据。"""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import torch
+from sklearn.model_selection import train_test_split
+
+from tmm import default_wavelength
+from tmm_multilayer import air_sio2_tio2_si_reflectance
+
+
+def generate_multilayer_dataset(
+    output_dir,
+    num_samples=10000,
+    num_points=512,
+    d1_min=50.0,
+    d1_max=500.0,
+    d2_min=20.0,
+    d2_max=300.0,
+    seed=42,
+    n_tio2=2.4,
+    k_tio2=0.0,
+):
+    """生成双层膜数据集，标签为 [d_SiO2, d_TiO2]。"""
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(seed)
+
+    d1 = rng.uniform(d1_min, d1_max, size=(num_samples, 1)).astype(np.float32)
+    d2 = rng.uniform(d2_min, d2_max, size=(num_samples, 1)).astype(np.float32)
+    thickness = np.concatenate([d1, d2], axis=1).astype(np.float32)
+    wavelength = default_wavelength(num_points=num_points)
+
+    with torch.no_grad():
+        spectra = air_sio2_tio2_si_reflectance(
+            wavelength,
+            torch.from_numpy(thickness),
+            n_tio2=n_tio2,
+            k_tio2=k_tio2,
+        ).cpu().numpy().astype(np.float32)
+
+    train_idx, temp_idx = train_test_split(np.arange(num_samples), test_size=0.3, random_state=seed)
+    val_idx, test_idx = train_test_split(temp_idx, test_size=0.5, random_state=seed)
+
+    np.save(output_dir / "wavelength.npy", wavelength.cpu().numpy().astype(np.float32))
+    np.save(output_dir / "spectra.npy", spectra)
+    np.save(output_dir / "thickness.npy", thickness)
+    np.savez(output_dir / "train.npz", spectra=spectra[train_idx], thickness=thickness[train_idx])
+    np.savez(output_dir / "val.npz", spectra=spectra[val_idx], thickness=thickness[val_idx])
+    np.savez(output_dir / "test.npz", spectra=spectra[test_idx], thickness=thickness[test_idx])
+    return spectra, thickness
+
+
+def main():
+    parser = argparse.ArgumentParser(description="生成 Air / SiO2 / TiO2 / Si 双层膜仿真数据。")
+    parser.add_argument("--output-dir", type=str, default="data_multilayer")
+    parser.add_argument("--num-samples", type=int, default=10000)
+    parser.add_argument("--num-points", type=int, default=512)
+    parser.add_argument("--d1-min", type=float, default=50.0)
+    parser.add_argument("--d1-max", type=float, default=500.0)
+    parser.add_argument("--d2-min", type=float, default=20.0)
+    parser.add_argument("--d2-max", type=float, default=300.0)
+    parser.add_argument("--n-tio2", type=float, default=2.4)
+    parser.add_argument("--k-tio2", type=float, default=0.0)
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+
+    spectra, thickness = generate_multilayer_dataset(
+        output_dir=args.output_dir,
+        num_samples=args.num_samples,
+        num_points=args.num_points,
+        d1_min=args.d1_min,
+        d1_max=args.d1_max,
+        d2_min=args.d2_min,
+        d2_max=args.d2_max,
+        n_tio2=args.n_tio2,
+        k_tio2=args.k_tio2,
+        seed=args.seed,
+    )
+    print(f"已保存 {len(thickness)} 条双层膜样本到 {args.output_dir}")
+    print(f"光谱数组形状: {spectra.shape}, 厚度标签形状: {thickness.shape}")
+
+
+if __name__ == "__main__":
+    main()
+

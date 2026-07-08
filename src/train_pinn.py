@@ -66,6 +66,11 @@ def evaluate_pinn(model, loader, wavelength, device):
     return mae, rel, spec_mse
 
 
+def normalize_thickness(thickness, d_min=50.0, d_max=500.0):
+    """把 nm 单位厚度归一化到 [0, 1]，用于训练损失。"""
+    return (thickness - d_min) / (d_max - d_min)
+
+
 def main():
     parser = argparse.ArgumentParser(description="训练 PINN 膜厚反演模型。")
     parser.add_argument("--data-dir", type=str, default="data")
@@ -104,7 +109,7 @@ def main():
             pred = model(x)
             recon = single_layer_reflectance(wavelength, pred)
 
-            loss_thick = criterion(pred, y)
+            loss_thick = criterion(normalize_thickness(pred), normalize_thickness(y))
             loss_spec = criterion(recon, x)
             loss = loss_thick + args.alpha * loss_spec
             loss.backward()
@@ -127,7 +132,8 @@ def main():
                 x, y = x.to(device), y.to(device)
                 pred = model(x)
                 recon = single_layer_reflectance(wavelength, pred)
-                val_total += (criterion(pred, y) + args.alpha * criterion(recon, x)).item() * x.size(0)
+                val_thick = criterion(normalize_thickness(pred), normalize_thickness(y))
+                val_total += (val_thick + args.alpha * criterion(recon, x)).item() * x.size(0)
         val_total /= len(val_loader.dataset)
         history["val_total"].append(val_total)
         if val_total < best_val:

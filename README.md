@@ -150,7 +150,11 @@ pinn_thinfilm/
 |   |-- train_nn.py
 |   |-- train_pinn.py
 |   |-- evaluate.py
-|   `-- stage2_experiments.py
+|   |-- stage2_experiments.py
+|   |-- stage2_advanced_experiments.py
+|   |-- tmm_multilayer.py
+|   |-- dataset_multilayer.py
+|   `-- train_nn_multilayer.py
 `-- README.md
 ```
 
@@ -240,6 +244,90 @@ results/stage2/stage2_pinn_alpha_0p01.pt
 results/stage2/stage2_pinn_alpha_0p1.pt
 results/stage2/stage2_pinn_alpha_1.pt
 results/stage2/stage2_pinn_alpha_10.pt
+```
+
+## 阶段 2 增强实验
+
+增强实验用于解决基础阶段 2 中的几个问题：
+
+```text
+1. 厚度损失改为归一化 MSE，避免 nm 厚度损失和光谱 MSE 数量级不匹配
+2. alpha sweep 每个 alpha 重复训练 3 次
+3. 增加少样本实验
+4. 增加 0%、1%、3%、5%、10% 噪声鲁棒性实验
+5. 增加光谱重构残差图
+```
+
+推荐先用较少 epoch 验证流程：
+
+```bash
+python src/stage2_advanced_experiments.py --data-dir data --results-dir results/stage2/advanced --epochs 10 --sample-epochs 10 --repeats 3 --sample-repeats 1
+```
+
+更正式的运行可以增加训练轮数：
+
+```bash
+python src/stage2_advanced_experiments.py --data-dir data --results-dir results/stage2/advanced --epochs 50 --sample-epochs 50 --repeats 3 --sample-repeats 1 --retrain
+```
+
+增强实验输出：
+
+```text
+results/stage2/advanced/alpha_sweep_mean_std.csv
+results/stage2/advanced/alpha_sweep_mean_std.png
+results/stage2/advanced/noise_robustness.csv
+results/stage2/advanced/noise_robustness.png
+results/stage2/advanced/sample_efficiency.csv
+results/stage2/advanced/sample_efficiency.png
+results/stage2/advanced/reconstruction_with_residual.png
+```
+
+如果单层膜中 PINN 仍不明显优于 NN，可以在结果解释中说明：
+
+```text
+单层膜干净仿真数据任务较简单，未知参数只有一个 d_SiO2，
+普通 NN 已经能接近最优反演精度。
+由于训练数据和 PINN 物理约束都来自同一个 TMM，
+在理想仿真场景中物理损失不会提供太多额外信息。
+PINN 的优势预计会更多体现在噪声、少样本、多层膜和传统优化初值场景中。
+```
+
+## 阶段 3：双层膜最小框架
+
+当前已加入双层膜准备代码，结构为：
+
+```text
+Air / SiO2 / TiO2 / Si
+```
+
+标签为：
+
+```text
+[d_SiO2, d_TiO2]
+```
+
+注意：TiO2 默认使用 `n=2.4, k=0` 的常见近似值，后续可以替换成实测或文献色散数据。
+
+生成双层膜数据：
+
+```bash
+python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 10000
+```
+
+训练双层膜普通 NN：
+
+```bash
+python src/train_nn_multilayer.py --data-dir data_multilayer --results-dir results/multilayer --epochs 100
+```
+
+输出：
+
+```text
+d_SiO2 MAE
+d_TiO2 MAE
+平均 MAE
+results/multilayer/nn_multilayer.pt
+results/multilayer/nn_multilayer_loss.png
 ```
 
 ## 快速冒烟测试

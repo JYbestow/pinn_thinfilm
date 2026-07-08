@@ -97,12 +97,17 @@ def plot_loss(history, output_path, title):
     for key, values in history.items():
         plt.plot(values, label=key)
     plt.xlabel("训练轮数 Epoch")
-    plt.ylabel("损失值")
+    plt.ylabel("损失值（厚度项已归一化）")
     plt.title(title)
     plt.legend()
     plt.tight_layout()
     plt.savefig(output_path, dpi=200)
     plt.close()
+
+
+def normalize_thickness(thickness, d_min=50.0, d_max=500.0):
+    """把 nm 单位厚度归一化到 [0, 1]，用于训练损失。"""
+    return (thickness - d_min) / (d_max - d_min)
 
 
 def train_model(data_dir, results_dir, model_name, alpha, epochs, batch_size, lr, device):
@@ -138,7 +143,7 @@ def train_model(data_dir, results_dir, model_name, alpha, epochs, batch_size, lr
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
             pred = model(x)
-            loss_thick = criterion(pred, y)
+            loss_thick = criterion(normalize_thickness(pred), normalize_thickness(y))
 
             if is_pinn:
                 recon = single_layer_reflectance(wavelength, pred)
@@ -167,7 +172,7 @@ def train_model(data_dir, results_dir, model_name, alpha, epochs, batch_size, lr
             for x, y in val_loader:
                 x, y = x.to(device), y.to(device)
                 pred = model(x)
-                val_loss = criterion(pred, y)
+                val_loss = criterion(normalize_thickness(pred), normalize_thickness(y))
                 if is_pinn:
                     recon = single_layer_reflectance(wavelength, pred)
                     val_loss = val_loss + alpha * criterion(recon, x)

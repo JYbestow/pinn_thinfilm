@@ -48,11 +48,16 @@ def plot_losses(train_losses, val_losses, output_path):
     plt.plot(train_losses, label="训练集")
     plt.plot(val_losses, label="验证集")
     plt.xlabel("训练轮数 Epoch")
-    plt.ylabel("膜厚 MSE 损失")
+    plt.ylabel("归一化膜厚 MSE 损失")
     plt.legend()
     plt.tight_layout()
     plt.savefig(output_path, dpi=200)
     plt.close()
+
+
+def normalize_thickness(thickness, d_min=50.0, d_max=500.0):
+    """把 nm 单位厚度归一化到 [0, 1]，用于训练损失。"""
+    return (thickness - d_min) / (d_max - d_min)
 
 
 def main():
@@ -87,7 +92,8 @@ def main():
         for x, y in train_loader:
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
-            loss = criterion(model(x), y)
+            pred = model(x)
+            loss = criterion(normalize_thickness(pred), normalize_thickness(y))
             loss.backward()
             optimizer.step()
             epoch_loss += loss.item() * x.size(0)
@@ -99,7 +105,8 @@ def main():
         with torch.no_grad():
             for x, y in val_loader:
                 x, y = x.to(device), y.to(device)
-                val_loss += criterion(model(x), y).item() * x.size(0)
+                pred = model(x)
+                val_loss += criterion(normalize_thickness(pred), normalize_thickness(y)).item() * x.size(0)
         val_loss /= len(val_loader.dataset)
         val_losses.append(val_loss)
 

@@ -26,3 +26,30 @@ class ThicknessMLP(nn.Module):
 
         # sigmoid 把网络原始输出限制到 0-1，再映射到 [d_min, d_max]。
         return self.d_min + torch.sigmoid(raw) * (self.d_max - self.d_min)
+
+
+class MultiThicknessMLP(nn.Module):
+    """多层膜厚度反演网络。
+
+    每个输出通道对应一个膜层厚度，例如双层膜输出：
+    [d_SiO2, d_TiO2]
+    """
+
+    def __init__(self, input_dim=512, d_min=(50.0, 20.0), d_max=(500.0, 300.0)):
+        super().__init__()
+        self.register_buffer("d_min", torch.tensor(d_min, dtype=torch.float32).view(1, -1))
+        self.register_buffer("d_max", torch.tensor(d_max, dtype=torch.float32).view(1, -1))
+        output_dim = len(d_min)
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, 256),
+            nn.ReLU(),
+            nn.Linear(256, 128),
+            nn.ReLU(),
+            nn.Linear(128, 64),
+            nn.ReLU(),
+            nn.Linear(64, output_dim),
+        )
+
+    def forward(self, x):
+        raw = self.net(x)
+        return self.d_min + torch.sigmoid(raw) * (self.d_max - self.d_min)
