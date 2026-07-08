@@ -1,24 +1,136 @@
-﻿# 基于 PINN 的分光干涉薄膜厚度反演 Demo
+# 基于 PINN 的分光干涉薄膜厚度反演
 
-这是一个使用 Python + PyTorch 编写的最小示例，用于演示“基于物理信息神经网络 PINN 的分光干涉厚度反演”流程。
+这是一个使用 Python + PyTorch 编写的分光干涉薄膜厚度反演项目。
 
-当前第一阶段只考虑单层膜结构：
+当前已完成阶段 1：单层膜 `Air / SiO2 / Si` 的 PINN 最小 demo。接下来按照 6 个阶段逐步推进，当前优先完善阶段 2 的单层膜实验验证。
+
+## 6 个阶段路线
+
+### 阶段 1：单层膜 demo 闭环验证（已完成）
+
+目标是跑通最小闭环：
+
+```text
+d -> TMM -> R(lambda)
+R(lambda) -> NN -> d_pred
+R(lambda) -> PINN -> d_pred -> TMM -> R_recon(lambda)
+```
+
+PINN 损失函数：
+
+```text
+L_total = L_thickness + alpha * L_spectrum
+```
+
+### 阶段 2：完善单层膜实验验证（当前阶段）
+
+需要完成：
+
+```text
+1. 检查 TMM 正向模型，画不同厚度下的反射率光谱
+2. 完成 NN vs PINN 对比
+3. 做 alpha 权重实验：0, 0.01, 0.1, 1, 10
+4. 做 1%、3%、5% 高斯噪声鲁棒性实验
+5. 画输入光谱和重构光谱对比图
+6. 所有结果保存到 results，包括 csv 表格和 png 图片
+```
+
+### 阶段 3：扩展到双层膜固定结构
+
+膜系：
+
+```text
+Air / SiO2 / TiO2 / Si
+```
+
+只反演两个厚度：
+
+```text
+d_SiO2, d_TiO2
+```
+
+需要把 TMM 扩展到多层膜，网络输出从 1 维改为 2 维，数据标签从 `[d]` 改为 `[d1, d2]`。
+
+### 阶段 4：双层膜系统实验
+
+比较内容：
+
+```text
+1. 普通 NN vs PINN
+2. 不同 alpha 权重
+3. 不同噪声水平
+4. 不同训练样本量
+5. d1 MAE、d2 MAE、平均 MAE、光谱重构 MSE
+```
+
+### 阶段 5：加入传统优化精修
+
+目标是对齐课题 PPT 中“深度学习初始结构估计 + 鲁棒共轭梯度优化精确求解”的路线。
+
+计划使用：
+
+```text
+scipy.optimize.least_squares
+```
+
+优化目标：
+
+```text
+min ||TMM(d) - R_input||^2
+```
+
+比较三种初值：
+
+```text
+随机初值
+普通 NN 初值
+PINN 初值
+```
+
+记录：
+
+```text
+优化后 MAE
+迭代次数
+失败率
+```
+
+### 阶段 6：真实场景验证
+
+后期再加入：
+
+```text
+更真实的噪声
+基线漂移
+反射率缩放误差
+材料 n/k 偏差
+实测光谱验证
+```
+
+## 当前物理参数
+
+单层膜结构：
 
 ```text
 Air / SiO2 / Si
 ```
 
-所有长度单位统一使用 `nm`。程序先用可微分的单层膜传递矩阵模型 TMM 生成仿真反射率光谱，然后分别训练普通神经网络和加入物理约束的 PINN，并比较两者在厚度反演和光谱重构上的表现。
+材料参数：
 
-## 物理参数
+| 材料 | n | k |
+| --- | ---: | ---: |
+| Air | 1.0 | 0 |
+| SiO2 | 1.46 | 0 |
+| Si | 3.8 | 0.02 |
 
-- Air：`n = 1.0`，`k = 0`
-- SiO2：`n = 1.46`，`k = 0`
-- Si 衬底：`n = 3.8`，`k = 0.02`
-- 波长范围：`400-900 nm`
-- 光谱点数：`512`
-- SiO2 膜厚范围：`50-500 nm`
-- 入射条件：正入射
+实验参数：
+
+```text
+波长范围：400-900 nm
+光谱点数：512
+SiO2 膜厚范围：50-500 nm
+入射条件：正入射
+```
 
 ## 项目结构
 
@@ -32,155 +144,112 @@ pinn_thinfilm/
 |   |-- model.py
 |   |-- train_nn.py
 |   |-- train_pinn.py
-|   `-- evaluate.py
-`-- README.md
+|   |-- evaluate.py
+|   `-- stage2_experiments.py
+|-- README.md
+`-- PROJECT_LOG.md
 ```
 
-各文件作用：
-
-- `src/tmm.py`：单层膜 Air / SiO2 / Si 的 TMM 正向模型，输出反射率光谱 `R(lambda)`。
-- `src/dataset.py`：随机采样膜厚并生成仿真数据集。
-- `src/model.py`：简单 MLP 厚度反演网络。
-- `src/train_nn.py`：训练普通神经网络，只使用厚度监督损失。
-- `src/train_pinn.py`：训练 PINN，同时使用厚度损失和 TMM 光谱重构损失。
-- `src/evaluate.py`：比较 NN 和 PINN 的预测误差、光谱重构误差和噪声鲁棒性。
-
 ## 安装依赖
-
-建议在虚拟环境或 Conda 环境中安装：
 
 ```bash
 pip install numpy matplotlib torch scikit-learn tqdm
 ```
 
-## 生成仿真数据
+## 阶段 1：最小 demo 运行方式
 
-在项目目录下运行：
+生成数据：
 
 ```bash
-cd pinn_thinfilm
 python src/dataset.py --output-dir data --num-samples 10000
 ```
 
-生成的数据会保存到 `data/`：
-
-- `data/spectra.npy`：全部反射率光谱，形状为 `[num_samples, 512]`
-- `data/thickness.npy`：全部膜厚标签，形状为 `[num_samples, 1]`
-- `data/wavelength.npy`：波长数组，形状为 `[512]`
-- `data/train.npz`：训练集
-- `data/val.npz`：验证集
-- `data/test.npz`：测试集
-
-也可以生成带高斯噪声的数据：
-
-```bash
-python src/dataset.py --output-dir data_noisy_1pct --noise-level 0.01
-```
-
-其中 `0.01` 表示噪声标准差为 1% 反射率，结果会裁剪到 `[0, 1]`。
-
-## 训练普通神经网络
+训练普通 NN：
 
 ```bash
 python src/train_nn.py --data-dir data --results-dir results --epochs 100
 ```
 
-普通 NN 的输入是反射率光谱 `R(lambda)`，输出是膜厚预测值 `d_pred`。
-
-损失函数：
-
-```text
-L_thickness = MSE(d_pred, d_true)
-```
-
-输出文件：
-
-- `results/nn_model.pt`：普通 NN 权重
-- `results/nn_loss.png`：训练和验证损失曲线
-
-终端会输出测试集：
-
-- 厚度预测 MAE
-- 厚度相对误差
-
-## 训练 PINN
+训练 PINN：
 
 ```bash
 python src/train_pinn.py --data-dir data --results-dir results --epochs 100 --alpha 1.0
 ```
 
-PINN 的流程：
-
-```text
-R_input -> MLP -> d_pred -> TMM(d_pred) -> R_recon
-```
-
-损失函数：
-
-```text
-L_total = L_thickness + alpha * L_spectrum
-L_thickness = MSE(d_pred, d_true)
-L_spectrum = MSE(R_recon, R_input)
-```
-
-其中 `alpha` 是光谱重构损失权重，默认值为 `1.0`。
-
-输出文件：
-
-- `results/pinn_model.pt`：PINN 权重
-- `results/pinn_loss.png`：`L_total`、`L_thickness`、`L_spectrum` 等损失曲线
-
-终端会输出测试集：
-
-- 厚度预测 MAE
-- 厚度相对误差
-- 光谱重构 MSE
-
-## 评估和对比
-
-训练完普通 NN 和 PINN 后运行：
+评估：
 
 ```bash
 python src/evaluate.py --data-dir data --results-dir results
 ```
 
-评估脚本会输出：
+## 阶段 2：完整单层膜实验
 
-- 普通 NN 和 PINN 的厚度预测 MAE
-- 普通 NN 和 PINN 的厚度相对误差
-- 普通 NN 和 PINN 的光谱重构 MSE
-- 1%、3%、5% 高斯噪声下的误差变化
+一键运行阶段 2：
 
-同时会保存图像：
+```bash
+python src/stage2_experiments.py --data-dir data --results-dir results --epochs 100 --batch-size 128 --retrain
+```
 
-- `results/thickness_scatter.png`：预测厚度 vs 真实厚度散点图
-- `results/spectrum_reconstruction.png`：输入光谱和重构光谱对比图
+如果模型已经训练过，不想重新训练，可以去掉 `--retrain`：
+
+```bash
+python src/stage2_experiments.py --data-dir data --results-dir results
+```
+
+可调参数示例：
+
+```bash
+python src/stage2_experiments.py ^
+  --data-dir data ^
+  --results-dir results ^
+  --epochs 100 ^
+  --alphas 0,0.01,0.1,1,10 ^
+  --noise-levels 0.01,0.03,0.05 ^
+  --thicknesses 50,100,200,300,400,500
+```
+
+阶段 2 会保存以下表格：
+
+```text
+results/stage2_clean_metrics.csv
+results/stage2_alpha_metrics.csv
+results/stage2_noise_metrics.csv
+```
+
+阶段 2 会保存以下图片：
+
+```text
+results/stage2_tmm_spectra.png
+results/stage2_alpha_metrics.png
+results/stage2_thickness_scatter_nn_vs_pinn.png
+results/stage2_spectrum_reconstruction_nn_vs_pinn.png
+results/stage2_nn_loss.png
+results/stage2_pinn_alpha_0_loss.png
+results/stage2_pinn_alpha_0p01_loss.png
+results/stage2_pinn_alpha_0p1_loss.png
+results/stage2_pinn_alpha_1_loss.png
+results/stage2_pinn_alpha_10_loss.png
+```
+
+阶段 2 会保存以下模型：
+
+```text
+results/stage2_nn.pt
+results/stage2_pinn_alpha_0.pt
+results/stage2_pinn_alpha_0p01.pt
+results/stage2_pinn_alpha_0p1.pt
+results/stage2_pinn_alpha_1.pt
+results/stage2_pinn_alpha_10.pt
+```
 
 ## 快速冒烟测试
 
-如果只想确认代码链路能跑通，可以先用小数据和少量 epoch：
+如果只想确认代码能跑通：
 
 ```bash
 python src/dataset.py --output-dir data_smoke --num-samples 120
-python src/train_nn.py --data-dir data_smoke --results-dir results_smoke --epochs 1 --batch-size 32 --device cpu
-python src/train_pinn.py --data-dir data_smoke --results-dir results_smoke --epochs 1 --batch-size 32 --device cpu
-python src/evaluate.py --data-dir data_smoke --results-dir results_smoke --batch-size 32 --device cpu
+python src/stage2_experiments.py --data-dir data_smoke --results-dir results_smoke --epochs 1 --batch-size 32 --retrain
 ```
 
-注意：1 个 epoch 只是用来检查程序是否能完整运行，误差通常会比较大；正式比较应使用完整数据和更多训练轮数。
+1 个 epoch 只用于检查程序链路，误差通常较大；正式结果应使用完整数据和更多训练轮数。
 
-## 后续扩展方向
-
-当前 `src/tmm.py` 为了教学清晰，只实现了正入射单层膜。后续扩展到：
-
-```text
-Air / SiO2 / TiO2 / Si
-```
-
-时，可以把 TMM 改为多层膜特征矩阵连乘，并让网络输出两个受限厚度，例如：
-
-```text
-d_pred = [d_SiO2, d_TiO2]
-```
-
-然后分别对两个膜厚设置合理的取值范围。
