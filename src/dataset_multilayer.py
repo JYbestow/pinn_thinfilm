@@ -7,8 +7,10 @@ import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
 
+from materials import default_material_dir, interpolate_nk
 from tmm import default_wavelength
 from tmm_multilayer import air_sio2_tio2_si_reflectance
+from tmm_multilayer import air_sio2_tio2_si_reflectance_dispersion
 
 
 def generate_multilayer_dataset(
@@ -22,6 +24,8 @@ def generate_multilayer_dataset(
     seed=42,
     n_tio2=2.4,
     k_tio2=0.0,
+    use_material_files=False,
+    material_dir=None,
 ):
     """生成双层膜数据集，标签为 [d_SiO2, d_TiO2]。"""
     output_dir = Path(output_dir)
@@ -34,12 +38,25 @@ def generate_multilayer_dataset(
     wavelength = default_wavelength(num_points=num_points)
 
     with torch.no_grad():
-        spectra = air_sio2_tio2_si_reflectance(
-            wavelength,
-            torch.from_numpy(thickness),
-            n_tio2=n_tio2,
-            k_tio2=k_tio2,
-        ).cpu().numpy().astype(np.float32)
+        if use_material_files:
+            material_dir = Path(material_dir) if material_dir is not None else default_material_dir()
+            nk_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength)
+            nk_tio2 = interpolate_nk(material_dir / "TiO2-Rutile.txt", wavelength)
+            nk_si = interpolate_nk(material_dir / "Si.txt", wavelength)
+            spectra = air_sio2_tio2_si_reflectance_dispersion(
+                wavelength,
+                torch.from_numpy(thickness),
+                nk_sio2,
+                nk_tio2,
+                nk_si,
+            ).cpu().numpy().astype(np.float32)
+        else:
+            spectra = air_sio2_tio2_si_reflectance(
+                wavelength,
+                torch.from_numpy(thickness),
+                n_tio2=n_tio2,
+                k_tio2=k_tio2,
+            ).cpu().numpy().astype(np.float32)
 
     train_idx, temp_idx = train_test_split(np.arange(num_samples), test_size=0.3, random_state=seed)
     val_idx, test_idx = train_test_split(temp_idx, test_size=0.5, random_state=seed)
@@ -64,6 +81,8 @@ def main():
     parser.add_argument("--d2-max", type=float, default=300.0)
     parser.add_argument("--n-tio2", type=float, default=2.4)
     parser.add_argument("--k-tio2", type=float, default=0.0)
+    parser.add_argument("--use-material-files", action="store_true", help="使用 measure 文件夹中的 n/k 表。")
+    parser.add_argument("--material-dir", type=str, default=None)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
@@ -77,6 +96,8 @@ def main():
         d2_max=args.d2_max,
         n_tio2=args.n_tio2,
         k_tio2=args.k_tio2,
+        use_material_files=args.use_material_files,
+        material_dir=args.material_dir,
         seed=args.seed,
     )
     print(f"已保存 {len(thickness)} 条双层膜样本到 {args.output_dir}")
@@ -85,4 +106,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

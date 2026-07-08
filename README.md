@@ -172,6 +172,19 @@ pip install numpy matplotlib torch scikit-learn tqdm
 python src/dataset.py --output-dir data --num-samples 10000
 ```
 
+如果要使用 `measure` 文件夹中的材料折射率表，而不是常数 n/k：
+
+```bash
+python src/dataset.py --output-dir data_material --num-samples 10000 --use-material-files
+```
+
+默认读取项目同级目录：
+
+```text
+../measure/SiO2.txt
+../measure/Si.txt
+```
+
 训练普通 NN：
 
 ```bash
@@ -314,6 +327,20 @@ Air / SiO2 / TiO2 / Si
 python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 10000
 ```
 
+使用 `measure` 材料库生成双层膜数据：
+
+```bash
+python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 10000 --use-material-files
+```
+
+默认读取：
+
+```text
+../measure/SiO2.txt
+../measure/TiO2-Rutile.txt
+../measure/Si.txt
+```
+
 训练双层膜普通 NN：
 
 ```bash
@@ -328,6 +355,15 @@ d_TiO2 MAE
 平均 MAE
 results/multilayer/nn_multilayer.pt
 results/multilayer/nn_multilayer_loss.png
+```
+
+说明：
+
+```text
+师兄的 MATLAB 示例中包含材料 n/k 插值、s/p 偏振、斜入射和粗糙度修正。
+当前 Python 版本先接入材料 n/k 插值和多层膜框架，
+仍保持正入射、无粗糙度的最小实现。
+后续如果需要贴近 MATLAB 示例，可以继续加入斜入射、偏振平均和粗糙度项。
 ```
 
 ## 快速冒烟测试

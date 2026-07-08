@@ -46,6 +46,33 @@ def single_layer_reflectance(wavelength, thickness):
     return torch.abs(r) ** 2
 
 
+def single_layer_reflectance_dispersion(wavelength, thickness, n_film, k_film, n_sub, k_sub):
+    """使用随波长变化的 n(lambda), k(lambda) 计算单层膜反射率。"""
+    if not torch.is_tensor(wavelength):
+        wavelength = torch.tensor(wavelength, dtype=torch.float32)
+    if not torch.is_tensor(thickness):
+        thickness = torch.tensor(thickness, dtype=torch.float32)
+
+    device = thickness.device
+    wavelength = wavelength.to(device=device, dtype=torch.float32).view(1, -1)
+    thickness = thickness.to(device=device, dtype=torch.float32).view(-1, 1)
+    n_film = torch.as_tensor(n_film, device=device, dtype=torch.float32).view(1, -1)
+    k_film = torch.as_tensor(k_film, device=device, dtype=torch.float32).view(1, -1)
+    n_sub = torch.as_tensor(n_sub, device=device, dtype=torch.float32).view(1, -1)
+    k_sub = torch.as_tensor(k_sub, device=device, dtype=torch.float32).view(1, -1)
+
+    n_air = torch.tensor(1.0 + 0.0j, device=device, dtype=torch.complex64)
+    n1 = n_film.to(torch.complex64) + 1.0j * k_film.to(torch.complex64)
+    n2 = n_sub.to(torch.complex64) + 1.0j * k_sub.to(torch.complex64)
+
+    r01 = (n_air - n1) / (n_air + n1)
+    r12 = (n1 - n2) / (n1 + n2)
+    phase = 2.0 * torch.pi * n1 * thickness.to(torch.complex64) / wavelength.to(torch.complex64)
+    exp_term = torch.exp(2.0j * phase)
+    r = (r01 + r12 * exp_term) / (1.0 + r01 * r12 * exp_term)
+    return torch.abs(r) ** 2
+
+
 def default_wavelength(num_points=512, start=400.0, stop=900.0, device=None):
     """生成默认波长采样点，单位 nm。"""
     return torch.linspace(start, stop, num_points, dtype=torch.float32, device=device)

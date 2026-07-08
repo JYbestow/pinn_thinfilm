@@ -7,7 +7,9 @@ import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
 
+from materials import default_material_dir, interpolate_nk
 from tmm import default_wavelength, single_layer_reflectance
+from tmm import single_layer_reflectance_dispersion
 
 
 def add_gaussian_noise(spectra, noise_level, seed=None):
@@ -28,6 +30,8 @@ def generate_dataset(
     d_max=500.0,
     seed=42,
     noise_level=0.0,
+    use_material_files=False,
+    material_dir=None,
 ):
     """生成 spectra.npy、thickness.npy，以及 train/val/test 划分文件。"""
     output_dir = Path(output_dir)
@@ -41,7 +45,20 @@ def generate_dataset(
 
     # 用 TMM 正向模型生成每个膜厚对应的反射率光谱。
     with torch.no_grad():
-        spectra = single_layer_reflectance(wavelength, torch.from_numpy(thickness)).cpu().numpy().astype(np.float32)
+        if use_material_files:
+            material_dir = Path(material_dir) if material_dir is not None else default_material_dir()
+            n_sio2, k_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength)
+            n_si, k_si = interpolate_nk(material_dir / "Si.txt", wavelength)
+            spectra = single_layer_reflectance_dispersion(
+                wavelength,
+                torch.from_numpy(thickness),
+                n_sio2,
+                k_sio2,
+                n_si,
+                k_si,
+            ).cpu().numpy().astype(np.float32)
+        else:
+            spectra = single_layer_reflectance(wavelength, torch.from_numpy(thickness)).cpu().numpy().astype(np.float32)
 
     if noise_level > 0:
         spectra = add_gaussian_noise(spectra, noise_level=noise_level, seed=seed + 1)
@@ -66,6 +83,8 @@ def main():
     parser.add_argument("--num-points", type=int, default=512)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--noise-level", type=float, default=0.0)
+    parser.add_argument("--use-material-files", action="store_true", help="使用 measure 文件夹中的 n/k 表。")
+    parser.add_argument("--material-dir", type=str, default=None)
     args = parser.parse_args()
 
     spectra, thickness = generate_dataset(
@@ -74,6 +93,8 @@ def main():
         num_points=args.num_points,
         seed=args.seed,
         noise_level=args.noise_level,
+        use_material_files=args.use_material_files,
+        material_dir=args.material_dir,
     )
     print(f"已保存 {len(thickness)} 条样本到 {args.output_dir}")
     print(f"光谱数组形状: {spectra.shape}, 厚度数组形状: {thickness.shape}")
