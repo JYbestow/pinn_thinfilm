@@ -107,7 +107,7 @@ PINN 初值
 实测光谱验证
 ```
 
-## 当前物理参数
+## 当前物理与材料数据
 
 单层膜结构：
 
@@ -115,13 +115,30 @@ PINN 初值
 Air / SiO2 / Si
 ```
 
-材料参数：
+当前推荐使用 `measure` 文件夹中的准确材料折射率表，而不是常数 n/k：
 
-| 材料 | n | k |
-| --- | ---: | ---: |
-| Air | 1.0 | 0 |
-| SiO2 | 1.46 | 0 |
-| Si | 3.8 | 0.02 |
+```text
+../measure/SiO2.txt
+../measure/Si.txt
+../measure/TiO2-Rutile.txt
+```
+
+材料文件格式为：
+
+```text
+Wavelength(nm)    n    k
+```
+
+程序会把材料表中的 `n(lambda), k(lambda)` 插值到当前计算波长网格上。
+
+下面的常数折射率只保留为快速 demo fallback：
+
+| 材料 | 默认 n | 默认 k | 用途 |
+| --- | ---: | ---: | --- |
+| Air | 1.0 | 0 | 空气近似 |
+| SiO2 | 1.46 | 0 | 快速 demo fallback |
+| Si | 3.8 | 0.02 | 快速 demo fallback |
+| TiO2 | 2.4 | 0 | 双层膜快速 demo fallback |
 
 实验参数：
 
@@ -172,7 +189,7 @@ pip install numpy matplotlib torch scikit-learn tqdm
 python src/dataset.py --output-dir data --num-samples 10000
 ```
 
-如果要使用 `measure` 文件夹中的材料折射率表，而不是常数 n/k：
+正式实验推荐使用 `measure` 文件夹中的材料折射率表：
 
 ```bash
 python src/dataset.py --output-dir data_material --num-samples 10000 --use-material-files
@@ -319,7 +336,7 @@ Air / SiO2 / TiO2 / Si
 [d_SiO2, d_TiO2]
 ```
 
-注意：TiO2 默认使用 `n=2.4, k=0` 的常见近似值，后续可以替换成实测或文献色散数据。
+注意：如果不加 `--use-material-files`，TiO2 会使用 `n=2.4, k=0` 的常数近似值；正式实验建议使用材料表。
 
 生成双层膜数据：
 
@@ -327,7 +344,7 @@ Air / SiO2 / TiO2 / Si
 python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 10000
 ```
 
-使用 `measure` 材料库生成双层膜数据：
+正式实验推荐使用 `measure` 材料库生成双层膜数据：
 
 ```bash
 python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 10000 --use-material-files
