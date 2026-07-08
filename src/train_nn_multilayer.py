@@ -53,8 +53,8 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--d1-min", type=float, default=50.0)
     parser.add_argument("--d1-max", type=float, default=500.0)
-    parser.add_argument("--d2-min", type=float, default=20.0)
-    parser.add_argument("--d2-max", type=float, default=300.0)
+    parser.add_argument("--d2-min", type=float, default=50.0)
+    parser.add_argument("--d2-max", type=float, default=500.0)
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 

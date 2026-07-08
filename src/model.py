@@ -35,7 +35,7 @@ class MultiThicknessMLP(nn.Module):
     [d_SiO2, d_TiO2]
     """
 
-    def __init__(self, input_dim=512, d_min=(50.0, 20.0), d_max=(500.0, 300.0)):
+    def __init__(self, input_dim=512, d_min=(50.0, 50.0), d_max=(500.0, 500.0)):
         super().__init__()
         self.register_buffer("d_min", torch.tensor(d_min, dtype=torch.float32).view(1, -1))
         self.register_buffer("d_max", torch.tensor(d_max, dtype=torch.float32).view(1, -1))

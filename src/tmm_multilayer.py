@@ -1,21 +1,69 @@
-"""正入射多层膜 TMM 框架。
+"""垂直入射、s 波、光滑界面的相干多层膜 TMM。
 
-当前默认用于：
-Air / SiO2 / TiO2 / Si
+矩阵顺序：
+M = I0 * P1 * I1 * P2 * ... * PN * IN
+
+其中界面矩阵：
+r = (N1 - N2) / (N1 + N2)
+t = 2*N1 / (N1 + N2)
+I = 1/t * [[1, r], [r, 1]]
+
+传播矩阵：
+P = [[exp(-i*delta), 0], [0, exp(i*delta)]]
+delta = 2*pi*N*d/lambda
 """
 
 import torch
 
 
-def multilayer_reflectance(wavelength, thickness, layer_n, n_incident=1.0 + 0.0j, n_substrate=3.8 + 0.02j):
-    """计算多层膜反射率。
+def _as_complex_profile(value, device, num_points):
+    """把标量或 [num_points] 数组统一成 [1, num_points] 复数张量。"""
+    tensor = torch.as_tensor(value, device=device, dtype=torch.complex64)
+    if tensor.ndim == 0:
+        tensor = tensor.view(1, 1).expand(1, num_points)
+    else:
+        tensor = tensor.view(1, -1)
+    return tensor
+
+
+def _matmul2(a, b):
+    """批量 2x2 矩阵乘法，矩阵元素形状为 [batch, num_points]。"""
+    a11, a12, a21, a22 = a
+    b11, b12, b21, b22 = b
+    return (
+        a11 * b11 + a12 * b21,
+        a11 * b12 + a12 * b22,
+        a21 * b11 + a22 * b21,
+        a21 * b12 + a22 * b22,
+    )
+
+
+def _interface_matrix(n1, n2, batch_size):
+    """界面矩阵 I。"""
+    r = (n1 - n2) / (n1 + n2)
+    t = 2.0 * n1 / (n1 + n2)
+    one = torch.ones((batch_size, n1.shape[1]), device=n1.device, dtype=torch.complex64)
+    return one / t, r / t, r / t, one / t
+
+
+def _right_multiply_propagation(matrix, n_layer, d_layer, wavelength):
+    """右乘传播矩阵 P。"""
+    m11, m12, m21, m22 = matrix
+    delta = 2.0 * torch.pi * n_layer * d_layer.to(torch.complex64) / wavelength.to(torch.complex64)
+    p_forward = torch.exp(-1.0j * delta)
+    p_backward = torch.exp(1.0j * delta)
+    return m11 * p_forward, m12 * p_backward, m21 * p_forward, m22 * p_backward
+
+
+def coherent_multilayer_reflectance(wavelength, thickness, n_list):
+    """通用多层膜反射率。
 
     参数:
         wavelength: [num_points]，单位 nm。
-        thickness: [batch_size, num_layers]，单位 nm。
-        layer_n: 每个薄膜层的复折射率列表，例如 [1.46+0j, 2.4+0j]。
-        n_incident: 入射介质复折射率。
-        n_substrate: 衬底复折射率。
+        thickness: [batch_size, num_layers]，只包含薄膜层厚度，不含空气和衬底。
+        n_list: 长度为 num_layers + 2。
+            n_list[0] 是入射介质，n_list[-1] 是衬底，中间是各薄膜层。
+            每个元素可以是复数标量，也可以是 [num_points] 的复数数组。
 
     返回:
         reflectance: [batch_size, num_points]
@@ -28,41 +76,35 @@ def multilayer_reflectance(wavelength, thickness, layer_n, n_incident=1.0 + 0.0j
     device = thickness.device
     wavelength = wavelength.to(device=device, dtype=torch.float32).view(1, -1)
     thickness = thickness.to(device=device, dtype=torch.float32)
-
-    batch_size = thickness.shape[0]
+    batch_size, num_layers = thickness.shape
     num_points = wavelength.shape[1]
 
-    # 正入射时光学导纳 eta 等于复折射率 n。
-    eta0 = torch.as_tensor(n_incident, device=device, dtype=torch.complex64)
-    etas = [torch.as_tensor(n, device=device, dtype=torch.complex64).view(1, -1) for n in layer_n]
-    etas_sub = torch.as_tensor(n_substrate, device=device, dtype=torch.complex64).view(1, -1)
+    if len(n_list) != num_layers + 2:
+        raise ValueError("n_list 长度必须等于薄膜层数 + 2，即包含入射介质和衬底。")
 
-    m11 = torch.ones((batch_size, num_points), device=device, dtype=torch.complex64)
-    m12 = torch.zeros((batch_size, num_points), device=device, dtype=torch.complex64)
-    m21 = torch.zeros((batch_size, num_points), device=device, dtype=torch.complex64)
-    m22 = torch.ones((batch_size, num_points), device=device, dtype=torch.complex64)
+    n_profiles = [_as_complex_profile(n, device, num_points) for n in n_list]
+    one = torch.ones((batch_size, num_points), device=device, dtype=torch.complex64)
+    zero = torch.zeros((batch_size, num_points), device=device, dtype=torch.complex64)
+    matrix = (one, zero, zero, one)
 
-    for layer_idx, eta in enumerate(etas):
-        d = thickness[:, layer_idx].view(-1, 1).to(torch.complex64)
-        delta = 2.0 * torch.pi * eta * d / wavelength.to(torch.complex64)
-        cos_delta = torch.cos(delta)
-        sin_delta = torch.sin(delta)
+    for layer_idx in range(num_layers):
+        interface = _interface_matrix(n_profiles[layer_idx], n_profiles[layer_idx + 1], batch_size)
+        matrix = _matmul2(matrix, interface)
 
-        a11 = cos_delta
-        a12 = 1.0j * sin_delta / eta
-        a21 = 1.0j * eta * sin_delta
-        a22 = cos_delta
+        d_layer = thickness[:, layer_idx].view(-1, 1)
+        matrix = _right_multiply_propagation(matrix, n_profiles[layer_idx + 1], d_layer, wavelength)
 
-        new_m11 = m11 * a11 + m12 * a21
-        new_m12 = m11 * a12 + m12 * a22
-        new_m21 = m21 * a11 + m22 * a21
-        new_m22 = m21 * a12 + m22 * a22
-        m11, m12, m21, m22 = new_m11, new_m12, new_m21, new_m22
+    final_interface = _interface_matrix(n_profiles[-2], n_profiles[-1], batch_size)
+    matrix = _matmul2(matrix, final_interface)
 
-    numerator = eta0 * m11 + eta0 * etas_sub * m12 - m21 - etas_sub * m22
-    denominator = eta0 * m11 + eta0 * etas_sub * m12 + m21 + etas_sub * m22
-    r = numerator / denominator
-    return torch.abs(r) ** 2
+    m11, _, m21, _ = matrix
+    r_total = m21 / m11
+    return torch.abs(r_total) ** 2
+
+
+def complex_n(n, k):
+    """由 n 和 k 得到复折射率 N = n + i*k。"""
+    return torch.as_tensor(n, dtype=torch.complex64) + 1.0j * torch.as_tensor(k, dtype=torch.complex64)
 
 
 def air_sio2_tio2_si_reflectance(
@@ -75,31 +117,25 @@ def air_sio2_tio2_si_reflectance(
     n_si=3.8,
     k_si=0.02,
 ):
-    """Air / SiO2 / TiO2 / Si 双层膜反射率。"""
-    layer_n = [complex(n_sio2, k_sio2), complex(n_tio2, k_tio2)]
-    return multilayer_reflectance(
-        wavelength=wavelength,
-        thickness=thickness,
-        layer_n=layer_n,
-        n_incident=1.0 + 0.0j,
-        n_substrate=complex(n_si, k_si),
-    )
+    """Air / SiO2 / TiO2 / Si 双层膜反射率，常数 n/k fallback。"""
+    n_list = [
+        1.0 + 0.0j,
+        complex(n_sio2, k_sio2),
+        complex(n_tio2, k_tio2),
+        complex(n_si, k_si),
+    ]
+    return coherent_multilayer_reflectance(wavelength, thickness, n_list)
 
 
 def air_sio2_tio2_si_reflectance_dispersion(wavelength, thickness, nk_sio2, nk_tio2, nk_si):
-    """使用材料表插值得到的 n(lambda), k(lambda) 计算双层膜反射率。"""
+    """Air / SiO2 / TiO2 / Si 双层膜反射率，使用材料表 n(lambda), k(lambda)。"""
     n_sio2, k_sio2 = nk_sio2
     n_tio2, k_tio2 = nk_tio2
     n_si, k_si = nk_si
-    layer_n = [
-        torch.as_tensor(n_sio2, dtype=torch.complex64) + 1.0j * torch.as_tensor(k_sio2, dtype=torch.complex64),
-        torch.as_tensor(n_tio2, dtype=torch.complex64) + 1.0j * torch.as_tensor(k_tio2, dtype=torch.complex64),
+    n_list = [
+        1.0 + 0.0j,
+        complex_n(n_sio2, k_sio2),
+        complex_n(n_tio2, k_tio2),
+        complex_n(n_si, k_si),
     ]
-    n_sub = torch.as_tensor(n_si, dtype=torch.complex64) + 1.0j * torch.as_tensor(k_si, dtype=torch.complex64)
-    return multilayer_reflectance(
-        wavelength=wavelength,
-        thickness=thickness,
-        layer_n=layer_n,
-        n_incident=1.0 + 0.0j,
-        n_substrate=n_sub,
-    )
+    return coherent_multilayer_reflectance(wavelength, thickness, n_list)

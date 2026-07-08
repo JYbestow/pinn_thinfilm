@@ -19,8 +19,8 @@ def generate_multilayer_dataset(
     num_points=512,
     d1_min=50.0,
     d1_max=500.0,
-    d2_min=20.0,
-    d2_max=300.0,
+    d2_min=50.0,
+    d2_max=500.0,
     seed=42,
     n_tio2=2.4,
     k_tio2=0.0,
@@ -40,9 +40,9 @@ def generate_multilayer_dataset(
     with torch.no_grad():
         if use_material_files:
             material_dir = Path(material_dir) if material_dir is not None else default_material_dir()
-            nk_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength)
-            nk_tio2 = interpolate_nk(material_dir / "TiO2-Rutile.txt", wavelength)
-            nk_si = interpolate_nk(material_dir / "Si.txt", wavelength)
+            nk_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength, method="cubic")
+            nk_tio2 = interpolate_nk(material_dir / "TiO2-Rutile.txt", wavelength, method="cubic")
+            nk_si = interpolate_nk(material_dir / "Si.txt", wavelength, method="cubic")
             spectra = air_sio2_tio2_si_reflectance_dispersion(
                 wavelength,
                 torch.from_numpy(thickness),
@@ -77,8 +77,8 @@ def main():
     parser.add_argument("--num-points", type=int, default=512)
     parser.add_argument("--d1-min", type=float, default=50.0)
     parser.add_argument("--d1-max", type=float, default=500.0)
-    parser.add_argument("--d2-min", type=float, default=20.0)
-    parser.add_argument("--d2-max", type=float, default=300.0)
+    parser.add_argument("--d2-min", type=float, default=50.0)
+    parser.add_argument("--d2-max", type=float, default=500.0)
     parser.add_argument("--n-tio2", type=float, default=2.4)
     parser.add_argument("--k-tio2", type=float, default=0.0)
     parser.add_argument("--use-material-files", action="store_true", help="使用 measure 文件夹中的 n/k 表。")

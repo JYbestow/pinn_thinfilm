@@ -171,7 +171,8 @@ pinn_thinfilm/
 |   |-- stage2_advanced_experiments.py
 |   |-- tmm_multilayer.py
 |   |-- dataset_multilayer.py
-|   `-- train_nn_multilayer.py
+|   |-- train_nn_multilayer.py
+|   `-- stage3_bilayer_experiments.py
 `-- README.md
 ```
 
@@ -372,6 +373,27 @@ d_TiO2 MAE
 平均 MAE
 results/multilayer/nn_multilayer.pt
 results/multilayer/nn_multilayer_loss.png
+```
+
+运行阶段 3 双层膜完整实验：
+
+```bash
+python src/stage3_bilayer_experiments.py --data-dir data_bilayer --results-dir results/bilayer --epochs 50 --repeats 3 --sample-epochs 50 --retrain
+```
+
+阶段 3 输出：
+
+```text
+results/bilayer/nn_vs_pinn.csv
+results/bilayer/alpha_sweep_raw.csv
+results/bilayer/alpha_sweep_mean_std.csv
+results/bilayer/alpha_sweep_mean_std.png
+results/bilayer/noise_robustness.csv
+results/bilayer/noise_robustness.png
+results/bilayer/sample_efficiency.csv
+results/bilayer/sample_efficiency.png
+results/bilayer/reconstruction_with_residual.png
+results/bilayer/models/
 ```
 
 说明：
