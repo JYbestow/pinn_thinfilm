@@ -13,7 +13,7 @@
 ```text
 阶段 1：单层膜 Air / SiO2 / Si 最小闭环 demo
 阶段 2：单层膜 NN vs PINN 对比、alpha 实验、噪声实验、少样本实验、残差图
-阶段 3：双层膜 Air / SiO2 / TiO2 / Si 的通用多层膜 TMM、数据生成、NN/PINN 实验框架
+阶段 3：固定结构双层膜 Air / SiO2 / TiO2 / Si 实验，包括通用多层膜 TMM、材料 n/k cubic spline 插值、双层膜 NN/PINN、alpha sweep、噪声鲁棒性、光谱重构残差、少样本实验、MLP 与 1D-CNN 对比、不同厚度范围实验
 ```
 
 后续还会继续做传统优化精修和真实场景验证。
@@ -70,7 +70,7 @@ materials/Si.txt
 materials/TiO2-Rutile.txt
 ```
 
-为了保证代码可复现，建议将常用材料 n/k 数据文件随项目一起保存到 `materials/` 目录。若因版权或数据来源原因不提交材料文件，也需要用户手动放入该目录，或使用 `--material-dir` 指定其他材料目录。
+本仓库默认包含常用材料文件，位于 `materials/` 目录。用户也可以使用 `--material-dir` 指定其他材料目录。
 
 材料目录结构：
 
@@ -205,10 +205,10 @@ pinn_thinfilm/
 
 ## 安装依赖
 
-建议先进入项目目录：
+建议先进入项目目录。如果项目放在其他目录，请先 `cd` 到自己的项目根目录。
 
 ```powershell
-cd D:\document\已用\学习资料\大三春夏\大三短学期生产实习\pinn_thinfilm
+cd pinn_thinfilm
 ```
 
 推荐使用项目内虚拟环境：
@@ -231,18 +231,76 @@ pip install numpy matplotlib scikit-learn tqdm scipy
 pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
 ```
 
+如果没有 NVIDIA GPU 或 CUDA 环境，可以安装 CPU 版 PyTorch：
+
+```powershell
+pip install torch torchvision torchaudio
+```
+
+也可以参考 PyTorch 官网，根据自己的 CUDA/CPU 环境选择安装命令。
+
 检查 GPU 是否可用：
 
 ```powershell
-python -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0))"
+python -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
 ```
 
-如果输出类似下面这样，说明环境已经可以用 GPU 训练：
+如果 CUDA 可用，会输出 `True` 和当前 GPU 名称；如果输出 `False`，则当前环境会使用 CPU。
+
+## 推荐运行顺序
+
+1. 创建虚拟环境并安装依赖。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install numpy matplotlib scikit-learn tqdm scipy
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+```
+
+2. 运行快速冒烟测试，确认代码链路正常。
+
+```bash
+python src/dataset.py --output-dir data_smoke --num-samples 120
+python src/stage2_experiments.py --data-dir data_smoke --results-dir results_smoke/stage2 --epochs 1 --batch-size 32 --retrain
+```
+
+3. 生成单层膜数据。
+
+```bash
+python src/dataset.py --output-dir data/material_single --num-samples 10000 --use-material-files --material-dir materials
+```
+
+4. 运行阶段 2 单层膜增强实验。
+
+```bash
+python src/stage2_advanced_experiments.py --data-dir data/material_single --results-dir results/stage2/advanced --epochs 50 --sample-epochs 50 --repeats 3 --sample-repeats 1 --retrain
+```
+
+5. 生成双层膜数据。
+
+```bash
+python src/dataset_multilayer.py --output-dir data/bilayer --num-samples 10000 --use-material-files --material-dir materials
+```
+
+6. 运行阶段 3 双层膜主实验。
+
+```bash
+python src/stage3_bilayer_experiments.py --data-dir data/bilayer --results-dir results/bilayer --material-dir materials --epochs 50 --repeats 3 --sample-epochs 50 --retrain
+```
+
+7. 运行阶段 3 双层膜分析实验。
+
+```bash
+python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --material-dir materials --epochs 50 --sample-epochs 50 --arch-epochs 50 --range-epochs 50 --sample-repeats 3 --retrain
+```
+
+8. 查看阶段记录和输出图表。
 
 ```text
-2.8.0+cu128
-True
-NVIDIA GeForce RTX 5060 Laptop GPU
+docs/PROJECT_LOG.md
+results/
 ```
 
 ## 阶段 1：单层膜最小 demo
@@ -542,6 +600,78 @@ PINN 在当前双层膜默认范围和噪声实验中表现出一定优势，
 9. 后期准备未知层数模型接口
 ```
 
+## 后续路线图
+
+### 阶段 4：多层固定结构扩展
+
+从 4 层、10 层、20 层、50 层逐步扩展到 100 层。
+
+推荐结构：
+
+```text
+Air / (SiO2 / TiO2)^N / Si
+```
+
+100 层不要一开始直接做全参数版本，建议分三步：
+
+```text
+版本 A：100 层周期结构，只输出两个共享厚度参数 d_SiO2 和 d_TiO2
+版本 B：100 层分组结构，例如分成 10 组或 20 组，每组共享厚度参数
+版本 C：100 层全参数结构，网络输出 d1, d2, ..., d100
+```
+
+### 阶段 5：PINN 初值 + 传统优化精修
+
+这一阶段用于对齐课题 PPT 中“深度学习初始结构估计 + 鲁棒优化精确求解”的路线，先用 `scipy.optimize.least_squares` 实现。
+
+基本流程：
+
+```text
+R_input -> NN/PINN -> d_init
+以 d_init 为初值，优化 min ||TMM(d) - R_input||^2
+输出 d_final
+```
+
+比较三种初值：
+
+```text
+随机初值
+普通 NN 初值
+PINN 初值
+```
+
+记录指标：
+
+```text
+优化后 MAE
+迭代次数
+失败率
+计算时间
+```
+
+### 阶段 6：未知层数模型
+
+后期可以先做层数分类，再用对应模型反演厚度。进一步可以考虑固定最大层数 `N_max=100`，让网络同时输出：
+
+```text
+thickness[100] + mask[100]
+```
+
+更高级的方向是序列模型，逐层输出材料类型、厚度和结束标志。
+
+### 阶段 7：真实场景验证
+
+后期加入更接近实测条件的误差来源：
+
+```text
+高斯噪声
+基线漂移
+反射率缩放误差
+波长采样误差
+材料 n/k 偏差
+实测光谱验证
+```
+
 ## 快速冒烟测试
 
 如果只想确认代码能跑通，不关心精度：
@@ -581,17 +711,4 @@ PowerShell 的续行符是反引号：
 
 ### 后续阶段怎么推进？
 
-```text
-阶段 4：多层固定结构扩展，从 4 层、10 层、20 层、50 层逐步到 100 层
-阶段 5：PINN 初值 + scipy.optimize.least_squares 传统优化精修
-阶段 6：未知层数模型，先做层数分类，再做对应厚度反演
-阶段 7：真实场景验证，加入噪声、基线漂移、缩放误差、波长误差、材料 n/k 偏差和实测光谱
-```
-
-100 层周期膜建议不要一开始直接做全参数版本，而是分三步：
-
-```text
-版本 A：100 层周期结构，只输出两个共享厚度参数 d_SiO2 和 d_TiO2
-版本 B：100 层分组结构，例如分成 10 组或 20 组，每组共享厚度参数
-版本 C：100 层全参数结构，网络输出 d1, d2, ..., d100
-```
+详细后续计划见上面的“后续路线图”小节。
