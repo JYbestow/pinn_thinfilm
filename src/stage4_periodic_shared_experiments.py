@@ -100,6 +100,18 @@ def expand_shared_thickness(shared_thickness, num_periods):
     return shared_thickness.repeat(1, num_periods)
 
 
+def debug_shared_expansion():
+    """打印 N=3 时的材料序列和厚度展开结果，用于检查共享厚度逻辑。"""
+    materials = build_layer_materials(3)
+    shared = torch.tensor([[100.0, 200.0]])
+    expanded = expand_shared_thickness(shared, 3)[0].tolist()
+    symbols = ["d_sio2", "d_tio2"] * 3
+    print("debug num_periods = 3")
+    print(f"materials = {materials}")
+    print(f"thickness_symbols = {symbols}")
+    print(f"thickness_example_nm = {expanded}")
+
+
 def simulate_spectra(wavelength, shared_thickness, n_list, num_periods, batch_size, device):
     """用共享厚度生成周期膜光谱。"""
     spectra_batches = []
@@ -156,7 +168,30 @@ def make_model(input_dim, d_min, d_max, device):
     return MultiThicknessMLP(input_dim=input_dim, d_min=(d_min, d_min), d_max=(d_max, d_max)).to(device)
 
 
-def train_model(args, data, model_path, alpha, seed):
+def save_loss_components(history, output_dir, prefix="pinn_loss_components"):
+    """保存 PINN 每个 epoch 的总损失、厚度损失和光谱损失。"""
+    if not history:
+        return
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = output_dir / f"{prefix}.csv"
+    png_path = output_dir / f"{prefix}.png"
+    write_csv(csv_path, history, ["epoch", "loss_total", "loss_thickness", "loss_spectrum"])
+
+    plt.figure(figsize=(7, 4))
+    plt.plot([row["epoch"] for row in history], [row["loss_total"] for row in history], label="总损失")
+    plt.plot([row["epoch"] for row in history], [row["loss_thickness"] for row in history], label="厚度损失")
+    plt.plot([row["epoch"] for row in history], [row["loss_spectrum"] for row in history], label="光谱损失")
+    plt.xlabel("训练轮数 Epoch")
+    plt.ylabel("损失")
+    plt.title("PINN 损失组成")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(png_path, dpi=200)
+    plt.close()
+
+
+def train_model(args, data, model_path, alpha, seed, loss_log_dir=None, loss_log_prefix="pinn_loss_components"):
     """训练普通 NN 或 PINN。
 
     NN 只使用共享厚度监督损失；
@@ -178,21 +213,44 @@ def train_model(args, data, model_path, alpha, seed):
     val_loader = make_loader(spectra_val, thickness_val, args.batch_size)
     is_pinn = alpha is not None
     best_val = float("inf")
+    history = []
 
     start_time = time.perf_counter()
-    for _ in tqdm(range(args.epochs), desc=f"训练 {model_path.stem}"):
+    for epoch in tqdm(range(args.epochs), desc=f"训练 {model_path.stem}"):
         model.train()
+        sum_total = 0.0
+        sum_thickness = 0.0
+        sum_spectrum = 0.0
         for x, y in train_loader:
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
             pred_shared = model(x)
-            loss = criterion(normalize_thickness(pred_shared, d_min, d_max), normalize_thickness(y, d_min, d_max))
+            loss_thickness = criterion(normalize_thickness(pred_shared, d_min, d_max), normalize_thickness(y, d_min, d_max))
+            loss = loss_thickness
+            loss_spectrum = torch.tensor(0.0, device=device)
             if is_pinn:
                 pred_full = expand_shared_thickness(pred_shared, data["num_periods"])
                 recon = coherent_multilayer_reflectance(data["wavelength"], pred_full, data["n_list"])
-                loss = loss + alpha * criterion(recon, x)
+                loss_spectrum = criterion(recon, x)
+                # warm-up 阶段只训练厚度监督项，避免一开始被光谱损失牵着走。
+                if epoch >= args.warmup_epochs:
+                    loss = loss_thickness + alpha * loss_spectrum
             loss.backward()
             optimizer.step()
+            sum_total += loss.item() * x.size(0)
+            sum_thickness += loss_thickness.item() * x.size(0)
+            sum_spectrum += loss_spectrum.item() * x.size(0)
+
+        if is_pinn:
+            n_train = len(train_loader.dataset)
+            history.append(
+                {
+                    "epoch": epoch + 1,
+                    "loss_total": sum_total / n_train,
+                    "loss_thickness": sum_thickness / n_train,
+                    "loss_spectrum": sum_spectrum / n_train,
+                }
+            )
 
         model.eval()
         val_loss_sum = 0.0
@@ -201,7 +259,7 @@ def train_model(args, data, model_path, alpha, seed):
                 x, y = x.to(device), y.to(device)
                 pred_shared = model(x)
                 val_loss = criterion(normalize_thickness(pred_shared, d_min, d_max), normalize_thickness(y, d_min, d_max))
-                if is_pinn:
+                if is_pinn and epoch >= args.warmup_epochs:
                     pred_full = expand_shared_thickness(pred_shared, data["num_periods"])
                     recon = coherent_multilayer_reflectance(data["wavelength"], pred_full, data["n_list"])
                     val_loss = val_loss + alpha * criterion(recon, x)
@@ -210,6 +268,8 @@ def train_model(args, data, model_path, alpha, seed):
         if val_loss_mean < best_val:
             best_val = val_loss_mean
             torch.save(model.state_dict(), model_path)
+    if is_pinn and loss_log_dir is not None:
+        save_loss_components(history, loss_log_dir, loss_log_prefix)
     return time.perf_counter() - start_time
 
 
@@ -353,6 +413,59 @@ def plot_period_scaling(rows, output_path):
     plt.close()
 
 
+def plot_alpha_sweep(rows, output_path):
+    """画周期共享厚度 alpha sweep 曲线。"""
+    plt.figure(figsize=(7, 4))
+    plt.plot([row["alpha"] for row in rows], [row["mae_mean_nm"] for row in rows], marker="o", label="平均 MAE")
+    plt.xscale("symlog", linthresh=1e-6)
+    plt.xlabel("alpha")
+    plt.ylabel("共享厚度平均 MAE (nm)")
+    plt.title("周期共享厚度 alpha sweep")
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200)
+    plt.close()
+
+
+def run_alpha_sweep(args, num_periods):
+    """对指定周期数运行 PINN alpha sweep，用于排查 alpha=1 退化问题。"""
+    data = generate_dataset(args, num_periods)
+    results_dir = Path(args.results_dir)
+    period_dir = results_dir / f"periods_{num_periods}"
+    models_dir = period_dir / "alpha_sweep_models"
+    loss_dir = period_dir / "alpha_sweep_loss_logs"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for alpha in args.sweep_alphas:
+        model_path = models_dir / f"pinn_alpha_{alpha_tag(alpha)}.pt"
+        if args.retrain or not model_path.exists():
+            train_model(
+                args,
+                data,
+                model_path,
+                alpha,
+                args.seed + num_periods + int(alpha * 1_000_000) + 2000,
+                loss_log_dir=loss_dir,
+                loss_log_prefix=f"pinn_alpha_{alpha_tag(alpha)}_loss_components",
+            )
+        metrics = evaluate_model(args, data, model_path)
+        rows.append(
+            {
+                "num_periods": num_periods,
+                "num_layers": data["num_layers"],
+                "alpha": alpha,
+                "mae_sio2_shared_nm": metrics["mae_sio2_shared_nm"],
+                "mae_tio2_shared_nm": metrics["mae_tio2_shared_nm"],
+                "mae_mean_nm": metrics["mae_mean_nm"],
+                "spectrum_mse": metrics["spectrum_mse"],
+            }
+        )
+
+    fieldnames = ["num_periods", "num_layers", "alpha", "mae_sio2_shared_nm", "mae_tio2_shared_nm", "mae_mean_nm", "spectrum_mse"]
+    write_csv(results_dir / f"alpha_sweep_periods_{num_periods}.csv", rows, fieldnames)
+    plot_alpha_sweep(rows, results_dir / f"alpha_sweep_periods_{num_periods}.png")
+    return rows
+
+
 def run_period(args, num_periods, make_detail_plots=False):
     """运行某个周期数下的 NN/PINN 对比。"""
     data = generate_dataset(args, num_periods)
@@ -368,7 +481,15 @@ def run_period(args, num_periods, make_detail_plots=False):
     if args.retrain or not nn_path.exists():
         train_time_nn = train_model(args, data, nn_path, None, args.seed + num_periods)
     if args.retrain or not pinn_path.exists():
-        train_time_pinn = train_model(args, data, pinn_path, args.alpha, args.seed + num_periods + 1000)
+        train_time_pinn = train_model(
+            args,
+            data,
+            pinn_path,
+            args.alpha,
+            args.seed + num_periods + 1000,
+            loss_log_dir=period_dir,
+            loss_log_prefix="pinn_loss_components",
+        )
 
     nn_metrics = evaluate_model(args, data, nn_path)
     pinn_metrics = evaluate_model(args, data, pinn_path)
@@ -431,11 +552,22 @@ def main():
     parser.add_argument("--sim-batch-size", type=int, default=1024)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--alpha", type=float, default=1.0)
+    parser.add_argument("--warmup-epochs", type=int, default=0, help="PINN 前若干 epoch 只使用厚度损失。")
+    parser.add_argument("--run-alpha-sweep", action="store_true", help="运行周期共享厚度 alpha sweep 诊断实验。")
+    parser.add_argument("--sweep-periods", type=parse_int_list, default=parse_int_list("5,10"))
+    parser.add_argument("--sweep-alphas", type=parse_float_list, default=parse_float_list("0,1e-6,1e-5,1e-4,1e-3,1e-2,1e-1,1"))
     parser.add_argument("--noise-levels", type=parse_float_list, default=parse_float_list("0,0.01,0.03,0.05,0.10"))
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--retrain", action="store_true")
+    parser.add_argument("--debug-expansion", action="store_true", help="打印 N=3 的材料序列和共享厚度展开结果。")
+    parser.add_argument("--debug-expansion-only", action="store_true", help="只打印共享厚度展开结果，不运行训练。")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
+
+    if args.debug_expansion or args.debug_expansion_only:
+        debug_shared_expansion()
+        if args.debug_expansion_only:
+            return
 
     results_dir = Path(args.results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -462,6 +594,10 @@ def main():
     ]
     write_csv(results_dir / "period_scaling_metrics.csv", scaling_rows, fieldnames)
     plot_period_scaling(scaling_rows, results_dir / "period_scaling_mae.png")
+
+    if args.run_alpha_sweep:
+        for num_periods in args.sweep_periods:
+            run_alpha_sweep(args, num_periods)
 
     print("阶段 4 周期共享厚度实验完成")
     print(f"主实验周期数: {args.num_periods}，实际膜层数: {2 * args.num_periods}")

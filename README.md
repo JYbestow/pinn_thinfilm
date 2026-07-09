@@ -693,6 +693,49 @@ Air / (SiO2 / TiO2)^N / Si
 python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --retrain
 ```
 
+如果要排查 PINN 退化问题，建议先检查共享厚度展开是否正确：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --debug-expansion-only
+```
+
+期望看到类似：
+
+```text
+materials = ['SiO2', 'TiO2', 'SiO2', 'TiO2', 'SiO2', 'TiO2']
+thickness_symbols = ['d_sio2', 'd_tio2', 'd_sio2', 'd_tio2', 'd_sio2', 'd_tio2']
+```
+
+然后可以加入 PINN warm-up，让前 20 个 epoch 只使用厚度损失：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --warmup-epochs 20 --retrain
+```
+
+PINN 训练会额外保存：
+
+```text
+results/periodic_shared/periods_{N}/pinn_loss_components.csv
+results/periodic_shared/periods_{N}/pinn_loss_components.png
+```
+
+用于判断是厚度损失没有下降，还是光谱损失主导了训练。
+
+周期共享厚度 alpha sweep 诊断：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --run-alpha-sweep --sweep-periods "5,10" --warmup-epochs 20 --epochs 50 --retrain
+```
+
+输出：
+
+```text
+results/periodic_shared/alpha_sweep_periods_5.csv
+results/periodic_shared/alpha_sweep_periods_5.png
+results/periodic_shared/alpha_sweep_periods_10.csv
+results/periodic_shared/alpha_sweep_periods_10.png
+```
+
 如果只是检查流程：
 
 ```bash
@@ -709,6 +752,8 @@ results/periodic_shared/periods_{N}/prediction_scatter.png
 results/periodic_shared/periods_{N}/reconstruction_with_residual.png
 results/periodic_shared/periods_{N}/noise_robustness.csv
 results/periodic_shared/periods_{N}/noise_robustness.png
+results/periodic_shared/periods_{N}/pinn_loss_components.csv
+results/periodic_shared/periods_{N}/pinn_loss_components.png
 ```
 
 周期数递增实验默认比较：

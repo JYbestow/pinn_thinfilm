@@ -570,6 +570,55 @@ num_periods = 1, 2, 5, 10, 25, 50
 
 该实验用于验证：在周期结构假设成立时，只反演两个共享厚度参数是否比全参数多层膜更稳定。这是通向 100 层周期膜的版本 A。
 
+### PINN 退化排查
+
+当前周期共享厚度实验中，普通 NN 在较大周期数下仍能保持较低 MAE，但 `alpha=1` 的 PINN 从中等周期数开始退化，说明需要优先排查训练策略和物理损失权重，而不是继续扩展新结构。
+
+排查项：
+
+```text
+1. 检查共享厚度展开是否正确
+2. 对 num_periods=5 和 10 做 alpha sweep
+3. 给 PINN 增加 warm-up，前若干 epoch 只使用 L_thickness
+4. 记录 loss_total、loss_thickness、loss_spectrum
+```
+
+展开检查命令：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --debug-expansion-only
+```
+
+期望：
+
+```text
+materials = [SiO2, TiO2, SiO2, TiO2, SiO2, TiO2]
+thickness = [d_sio2, d_tio2, d_sio2, d_tio2, d_sio2, d_tio2]
+```
+
+warm-up 实验命令：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --warmup-epochs 20 --retrain
+```
+
+alpha sweep 命令：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --run-alpha-sweep --sweep-periods "5,10" --warmup-epochs 20 --epochs 50 --retrain
+```
+
+新增输出：
+
+```text
+results/periodic_shared/periods_{N}/pinn_loss_components.csv
+results/periodic_shared/periods_{N}/pinn_loss_components.png
+results/periodic_shared/alpha_sweep_periods_5.csv
+results/periodic_shared/alpha_sweep_periods_5.png
+results/periodic_shared/alpha_sweep_periods_10.csv
+results/periodic_shared/alpha_sweep_periods_10.png
+```
+
 ## 当前存在的问题
 
 ```text
