@@ -136,10 +136,38 @@ pinn_thinfilm/
 cd D:\document\已用\学习资料\大三春夏\大三短学期生产实习\pinn_thinfilm
 ```
 
-安装依赖：
+推荐使用项目内虚拟环境：
 
-```bash
-pip install numpy matplotlib torch scikit-learn tqdm scipy
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+安装基础依赖：
+
+```powershell
+pip install numpy matplotlib scikit-learn tqdm scipy
+```
+
+安装 CUDA 版 PyTorch：
+
+```powershell
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+```
+
+检查 GPU 是否可用：
+
+```powershell
+python -c "import torch; print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0))"
+```
+
+如果输出类似下面这样，说明环境已经可以用 GPU 训练：
+
+```text
+2.8.0+cu128
+True
+NVIDIA GeForce RTX 5060 Laptop GPU
 ```
 
 ## 阶段 1：单层膜最小 demo
@@ -365,6 +393,12 @@ python src/stage2_experiments.py --data-dir data_smoke --results-dir results_smo
 ### PyCharm 提示没有配置 Python 解释器怎么办？
 
 需要配置。否则 PyCharm 可能无法识别 `torch`、`numpy` 等依赖，也不能直接运行脚本。
+
+本项目推荐选择项目内虚拟环境：
+
+```text
+pinn_thinfilm\.venv\Scripts\python.exe
+```
 
 ### PowerShell 多行命令为什么报错？
 
