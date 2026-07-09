@@ -72,7 +72,7 @@ def generate_multilayer_dataset(
 
 def main():
     parser = argparse.ArgumentParser(description="生成 Air / SiO2 / TiO2 / Si 双层膜仿真数据。")
-    parser.add_argument("--output-dir", type=str, default="data_multilayer")
+    parser.add_argument("--output-dir", type=str, default="data/bilayer")
     parser.add_argument("--num-samples", type=int, default=10000)
     parser.add_argument("--num-points", type=int, default=512)
     parser.add_argument("--d1-min", type=float, default=50.0)

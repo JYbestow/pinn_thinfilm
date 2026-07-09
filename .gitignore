@@ -13,16 +13,33 @@ env/
 
 # Generated datasets
 data/*
-data_*/
 !data/.gitkeep
+!data/material_single/
+data/material_single/*
+!data/material_single/.gitkeep
+!data/bilayer/
+data/bilayer/*
+!data/bilayer/.gitkeep
+data_*/
 
 # Generated training results and model weights
 results/*
-results_*/
 !results/.gitkeep
+!results/stage1/
+results/stage1/*
+!results/stage1/.gitkeep
+!results/stage2/
+results/stage2/*
+!results/stage2/.gitkeep
+!results/stage2/advanced/
+results/stage2/advanced/*
+!results/stage2/advanced/.gitkeep
+!results/bilayer/
+results/bilayer/*
+!results/bilayer/.gitkeep
+results_*/
 *.pt
 
 # Matplotlib/runtime cache and logs
 .cache/
 *.log
-

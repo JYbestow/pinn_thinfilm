@@ -46,8 +46,8 @@ def evaluate(model, loader, device):
 
 def main():
     parser = argparse.ArgumentParser(description="训练双层膜普通 NN。")
-    parser.add_argument("--data-dir", type=str, default="data_multilayer")
-    parser.add_argument("--results-dir", type=str, default="results/multilayer")
+    parser.add_argument("--data-dir", type=str, default="data/bilayer")
+    parser.add_argument("--results-dir", type=str, default="results/bilayer/nn_baseline")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--lr", type=float, default=1e-3)

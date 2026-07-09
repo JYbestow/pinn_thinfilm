@@ -270,7 +270,7 @@ def plot_residual(args, results_dir, nn_path, pinn_path, spectra, wavelength, nk
 
 def main():
     parser = argparse.ArgumentParser(description="运行阶段 3：双层膜 NN/PINN 实验。")
-    parser.add_argument("--data-dir", type=str, default="data_bilayer")
+    parser.add_argument("--data-dir", type=str, default="data/bilayer")
     parser.add_argument("--results-dir", type=str, default="results/bilayer")
     parser.add_argument("--material-dir", type=str, default=None)
     parser.add_argument("--num-samples", type=int, default=10000)

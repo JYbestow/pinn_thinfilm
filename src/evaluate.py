@@ -84,7 +84,7 @@ def plot_spectrum(wavelength, spectrum, recon_nn, recon_pinn, output_path):
 def main():
     parser = argparse.ArgumentParser(description="评估并比较 NN 和 PINN 模型。")
     parser.add_argument("--data-dir", type=str, default="data")
-    parser.add_argument("--results-dir", type=str, default="results")
+    parser.add_argument("--results-dir", type=str, default="results/stage1")
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()

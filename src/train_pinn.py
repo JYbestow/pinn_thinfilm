@@ -74,7 +74,7 @@ def normalize_thickness(thickness, d_min=50.0, d_max=500.0):
 def main():
     parser = argparse.ArgumentParser(description="训练 PINN 膜厚反演模型。")
     parser.add_argument("--data-dir", type=str, default="data")
-    parser.add_argument("--results-dir", type=str, default="results")
+    parser.add_argument("--results-dir", type=str, default="results/stage1")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--lr", type=float, default=1e-3)

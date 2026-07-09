@@ -154,15 +154,20 @@ SiO2 膜厚范围：50-500 nm
 ```text
 pinn_thinfilm/
 |-- data/
+|   |-- material_single/      # 使用材料文件生成的单层膜数据，可按需生成
+|   |-- bilayer/              # 双层膜数据，可按需生成
 |   `-- .gitkeep
 |-- docs/
 |   `-- PROJECT_LOG.md
 |-- results/
 |   |-- .gitkeep
-|   `-- stage2/
+|   |-- stage1/               # 阶段 1 普通 NN / PINN 结果
+|   |-- stage2/               # 阶段 2 单层膜完整实验结果
+|   `-- bilayer/              # 阶段 3 双层膜实验结果
 |-- src/
 |   |-- tmm.py
 |   |-- dataset.py
+|   |-- materials.py
 |   |-- model.py
 |   |-- train_nn.py
 |   |-- train_pinn.py
@@ -193,7 +198,7 @@ python src/dataset.py --output-dir data --num-samples 10000
 正式实验推荐使用 `measure` 文件夹中的材料折射率表：
 
 ```bash
-python src/dataset.py --output-dir data_material --num-samples 10000 --use-material-files
+python src/dataset.py --output-dir data/material_single --num-samples 10000 --use-material-files
 ```
 
 默认读取项目同级目录：
@@ -206,19 +211,19 @@ python src/dataset.py --output-dir data_material --num-samples 10000 --use-mater
 训练普通 NN：
 
 ```bash
-python src/train_nn.py --data-dir data --results-dir results --epochs 100
+python src/train_nn.py --data-dir data --results-dir results/stage1 --epochs 100
 ```
 
 训练 PINN：
 
 ```bash
-python src/train_pinn.py --data-dir data --results-dir results --epochs 100 --alpha 1.0
+python src/train_pinn.py --data-dir data --results-dir results/stage1 --epochs 100 --alpha 1.0
 ```
 
 评估：
 
 ```bash
-python src/evaluate.py --data-dir data --results-dir results
+python src/evaluate.py --data-dir data --results-dir results/stage1
 ```
 
 ## 阶段 2：完整单层膜实验
@@ -342,13 +347,13 @@ Air / SiO2 / TiO2 / Si
 生成双层膜数据：
 
 ```bash
-python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 10000
+python src/dataset_multilayer.py --output-dir data/bilayer --num-samples 10000
 ```
 
 正式实验推荐使用 `measure` 材料库生成双层膜数据：
 
 ```bash
-python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 10000 --use-material-files
+python src/dataset_multilayer.py --output-dir data/bilayer --num-samples 10000 --use-material-files
 ```
 
 默认读取：
@@ -362,7 +367,7 @@ python src/dataset_multilayer.py --output-dir data_multilayer --num-samples 1000
 训练双层膜普通 NN：
 
 ```bash
-python src/train_nn_multilayer.py --data-dir data_multilayer --results-dir results/multilayer --epochs 100
+python src/train_nn_multilayer.py --data-dir data/bilayer --results-dir results/bilayer/nn_baseline --epochs 100
 ```
 
 输出：
@@ -371,14 +376,14 @@ python src/train_nn_multilayer.py --data-dir data_multilayer --results-dir resul
 d_SiO2 MAE
 d_TiO2 MAE
 平均 MAE
-results/multilayer/nn_multilayer.pt
-results/multilayer/nn_multilayer_loss.png
+results/bilayer/nn_baseline/nn_multilayer.pt
+results/bilayer/nn_baseline/nn_multilayer_loss.png
 ```
 
 运行阶段 3 双层膜完整实验：
 
 ```bash
-python src/stage3_bilayer_experiments.py --data-dir data_bilayer --results-dir results/bilayer --epochs 50 --repeats 3 --sample-epochs 50 --retrain
+python src/stage3_bilayer_experiments.py --data-dir data/bilayer --results-dir results/bilayer --epochs 50 --repeats 3 --sample-epochs 50 --retrain
 ```
 
 阶段 3 输出：
