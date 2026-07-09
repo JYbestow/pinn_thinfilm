@@ -599,13 +599,13 @@ thickness = [d_sio2, d_tio2, d_sio2, d_tio2, d_sio2, d_tio2]
 warm-up 实验命令：
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --warmup-epochs 20 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --warmup-epochs 20 --retrain
 ```
 
 alpha sweep 命令：
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --run-alpha-sweep --sweep-periods "5,10" --warmup-epochs 20 --epochs 50 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --run-alpha-sweep --sweep-periods "5,10" --warmup-epochs 20 --epochs 50 --batch-size 256 --retrain
 ```
 
 新增输出：

@@ -312,7 +312,7 @@ python src/stage4_multilayer_experiments.py --results-dir results/multilayer --m
 9. 运行阶段 4 版本 A：周期膜共享厚度实验。
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --retrain
 ```
 
 10. 查看阶段记录和输出图表。
@@ -690,7 +690,7 @@ Air / (SiO2 / TiO2)^N / Si
 推荐运行：
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --retrain
 ```
 
 如果要排查 PINN 退化问题，建议先检查共享厚度展开是否正确：
@@ -709,7 +709,7 @@ thickness_symbols = ['d_sio2', 'd_tio2', 'd_sio2', 'd_tio2', 'd_sio2', 'd_tio2']
 然后可以加入 PINN warm-up，让前 20 个 epoch 只使用厚度损失：
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --warmup-epochs 20 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --warmup-epochs 20 --retrain
 ```
 
 PINN 训练会额外保存：
@@ -724,7 +724,7 @@ results/periodic_shared/periods_{N}/pinn_loss_components.png
 周期共享厚度 alpha sweep 诊断：
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --run-alpha-sweep --sweep-periods "5,10" --warmup-epochs 20 --epochs 50 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --run-alpha-sweep --sweep-periods "5,10" --warmup-epochs 20 --epochs 50 --batch-size 256 --retrain
 ```
 
 输出：

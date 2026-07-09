@@ -556,7 +556,7 @@ def main():
     parser.add_argument("--d-min", type=float, default=50.0)
     parser.add_argument("--d-max", type=float, default=500.0)
     parser.add_argument("--epochs", type=int, default=50)
-    parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--sim-batch-size", type=int, default=1024)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--alpha", type=float, default=1.0)
