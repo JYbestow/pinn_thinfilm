@@ -29,24 +29,29 @@ plt.rcParams["axes.unicode_minus"] = False
 
 
 def parse_float_list(value):
+    """把命令行中的 '0,1e-3,1' 转成浮点数列表。"""
     return [float(item.strip()) for item in value.split(",") if item.strip()]
 
 
 def parse_int_list(value):
+    """把命令行中的 '100,500,1000' 转成整数列表。"""
     return [int(item.strip()) for item in value.split(",") if item.strip()]
 
 
 def alpha_tag(alpha):
+    """把 alpha 转成适合放进文件名的字符串。"""
     return f"{alpha:g}".replace("-", "m").replace(".", "p")
 
 
 def set_seed(seed):
+    """固定随机种子，让重复实验尽量可复现。"""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
 
 
 def write_csv(path, rows, fieldnames):
+    """统一保存 csv，utf-8-sig 方便 Excel 直接打开中文表头。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8-sig") as f:
@@ -56,6 +61,7 @@ def write_csv(path, rows, fieldnames):
 
 
 def ensure_dataset(args):
+    """如果双层膜数据不存在，就自动生成一份。"""
     data_dir = Path(args.data_dir)
     required = ["train.npz", "val.npz", "test.npz", "wavelength.npy"]
     if all((data_dir / name).exists() for name in required):
@@ -75,10 +81,12 @@ def ensure_dataset(args):
 
 
 def load_split(data_dir, split, max_samples=None, seed=42):
+    """读取数据划分；少样本实验会通过 max_samples 截取训练集。"""
     data = np.load(Path(data_dir) / f"{split}.npz")
     spectra = data["spectra"].astype(np.float32)
     thickness = data["thickness"].astype(np.float32)
     if max_samples is not None and max_samples < len(thickness):
+        # 少样本实验从训练集中随机抽取固定数量样本，验证集和测试集不截取。
         rng = np.random.default_rng(seed)
         idx = rng.choice(len(thickness), size=max_samples, replace=False)
         spectra = spectra[idx]
@@ -87,6 +95,7 @@ def load_split(data_dir, split, max_samples=None, seed=42):
 
 
 def make_loader(spectra, thickness, batch_size):
+    """把 numpy 数组包装成 DataLoader，供评估和噪声实验使用。"""
     return DataLoader(
         TensorDataset(torch.from_numpy(spectra.astype(np.float32)).float(), torch.from_numpy(thickness.astype(np.float32)).float()),
         batch_size=batch_size,
@@ -94,10 +103,12 @@ def make_loader(spectra, thickness, batch_size):
 
 
 def normalize_thickness(thickness, d_min, d_max):
+    """训练时使用归一化厚度 MSE，评估时再输出 nm 单位误差。"""
     return (thickness - d_min) / (d_max - d_min)
 
 
 def load_material_profiles(args, wavelength, device):
+    """读取 SiO2、TiO2、Si 的 n/k 表，并移动到当前计算设备。"""
     material_dir = Path(args.material_dir) if args.material_dir else default_material_dir()
     nk_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength, method="cubic")
     nk_tio2 = interpolate_nk(material_dir / "TiO2-Rutile.txt", wavelength, method="cubic")
@@ -106,6 +117,11 @@ def load_material_profiles(args, wavelength, device):
 
 
 def train_model(args, model_path, alpha, seed, max_train_samples=None):
+    """训练一个双层膜模型。
+
+    alpha 为 None 时是普通 NN，只使用厚度损失。
+    alpha 为数字时是 PINN，会额外加入 TMM 光谱重构损失。
+    """
     set_seed(seed)
     device = torch.device(args.device)
     train_set = load_split(args.data_dir, "train", max_samples=max_train_samples, seed=seed)
@@ -132,8 +148,11 @@ def train_model(args, model_path, alpha, seed, max_train_samples=None):
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
             pred = model(x)
+            # 第一项：监督学习损失，约束预测厚度接近真实厚度。
             loss = criterion(normalize_thickness(pred, d_min, d_max), normalize_thickness(y, d_min, d_max))
             if is_pinn:
+                # 第二项：物理约束损失。把预测厚度重新送入 TMM，
+                # 要求重构光谱 R_recon 尽量接近输入光谱 R_input。
                 recon = air_sio2_tio2_si_reflectance_dispersion(wavelength, pred, nk_sio2, nk_tio2, nk_si)
                 loss = loss + alpha * criterion(recon, x)
             loss.backward()
@@ -147,6 +166,7 @@ def train_model(args, model_path, alpha, seed, max_train_samples=None):
                 pred = model(x)
                 val_loss = criterion(normalize_thickness(pred, d_min, d_max), normalize_thickness(y, d_min, d_max))
                 if is_pinn:
+                    # 验证集也使用同样的总损失来选择最佳模型。
                     recon = air_sio2_tio2_si_reflectance_dispersion(wavelength, pred, nk_sio2, nk_tio2, nk_si)
                     val_loss = val_loss + alpha * criterion(recon, x)
                 val_loss_sum += val_loss.item() * x.size(0)
@@ -158,6 +178,7 @@ def train_model(args, model_path, alpha, seed, max_train_samples=None):
 
 
 def load_model(args, model_path, input_dim):
+    """按阶段 3 的双层膜输出范围创建模型并加载权重。"""
     device = torch.device(args.device)
     model = MultiThicknessMLP(input_dim=input_dim, d_min=(args.d_min, args.d_min), d_max=(args.d_max, args.d_max)).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
@@ -166,6 +187,7 @@ def load_model(args, model_path, input_dim):
 
 
 def evaluate_model(args, model_path, loader, wavelength, nk_sio2, nk_tio2, nk_si, input_dim):
+    """评估一个模型，返回 d_SiO2、d_TiO2、平均 MAE 和光谱重构 MSE。"""
     device = torch.device(args.device)
     model = load_model(args, model_path, input_dim)
     preds, trues, spec_losses = [], [], []
@@ -173,6 +195,7 @@ def evaluate_model(args, model_path, loader, wavelength, nk_sio2, nk_tio2, nk_si
         for x, y in loader:
             x = x.to(device)
             pred = model(x)
+            # 无论评估 NN 还是 PINN，都用 TMM(pred) 计算光谱重构误差。
             recon = air_sio2_tio2_si_reflectance_dispersion(wavelength, pred, nk_sio2, nk_tio2, nk_si)
             preds.append(pred.cpu())
             trues.append(y)
@@ -189,11 +212,13 @@ def evaluate_model(args, model_path, loader, wavelength, nk_sio2, nk_tio2, nk_si
 
 
 def mean_std(values):
+    """计算重复实验的均值和标准差；只有一次重复时标准差记为 0。"""
     values = np.asarray(values, dtype=np.float64)
     return float(values.mean()), float(values.std(ddof=1)) if len(values) > 1 else 0.0
 
 
 def plot_alpha(rows, output_path):
+    """画 alpha sweep 图，误差棒表示重复训练带来的波动。"""
     x = [row["alpha"] for row in rows]
     y = [row["mae_mean_nm_mean"] for row in rows]
     e = [row["mae_mean_nm_std"] for row in rows]
@@ -209,6 +234,7 @@ def plot_alpha(rows, output_path):
 
 
 def plot_noise(rows, output_path):
+    """画噪声鲁棒性曲线，横轴是测试集高斯噪声比例。"""
     plt.figure(figsize=(7, 4))
     for model in sorted({row["model"] for row in rows}):
         sub = [row for row in rows if row["model"] == model]
@@ -223,6 +249,7 @@ def plot_noise(rows, output_path):
 
 
 def plot_sample(rows, output_path):
+    """画少样本实验曲线，观察训练数据变少时 NN/PINN 的表现。"""
     plt.figure(figsize=(7, 4))
     for model in sorted({row["model"] for row in rows}):
         sub = [row for row in rows if row["model"] == model]
@@ -238,6 +265,7 @@ def plot_sample(rows, output_path):
 
 
 def plot_residual(args, results_dir, nn_path, pinn_path, spectra, wavelength, nk_sio2, nk_tio2, nk_si, input_dim):
+    """随机选一个测试样本，画输入光谱、重构光谱和重构残差。"""
     device = torch.device(args.device)
     sample_id = int(np.random.default_rng(args.seed).integers(0, len(spectra)))
     x = torch.from_numpy(spectra[sample_id : sample_id + 1]).float().to(device)
@@ -305,11 +333,13 @@ def main():
     nk_sio2, nk_tio2, nk_si = load_material_profiles(args, wavelength, device)
     input_dim = spectra.shape[1]
 
+    # 1. 先训练或加载普通 NN，作为 baseline。
     nn_path = models_dir / "nn.pt"
     if args.retrain or not nn_path.exists():
         train_model(args, nn_path, None, args.seed)
     nn_metrics = evaluate_model(args, nn_path, loader, wavelength, nk_sio2, nk_tio2, nk_si, input_dim)
 
+    # 2. alpha sweep：每个 alpha 重复训练多次，统计均值和标准差。
     raw_rows, alpha_rows = [], []
     best = {"alpha": None, "mae": float("inf"), "path": None}
     for alpha in args.alphas:
@@ -344,6 +374,7 @@ def main():
     write_csv(results_dir / "alpha_sweep_mean_std.csv", alpha_rows, ["alpha", "repeats", "mae_sio2_nm_mean", "mae_sio2_nm_std", "mae_tio2_nm_mean", "mae_tio2_nm_std", "mae_mean_nm_mean", "mae_mean_nm_std", "spectrum_mse_mean", "spectrum_mse_std"])
     plot_alpha(alpha_rows, results_dir / "alpha_sweep_mean_std.png")
 
+    # 3. 噪声鲁棒性：只在测试集输入光谱上加噪声，厚度真值不变。
     noise_rows = []
     for noise in args.noise_levels:
         noisy = spectra if noise == 0 else add_gaussian_noise(spectra, noise, seed=args.seed + 99)
@@ -353,6 +384,7 @@ def main():
     write_csv(results_dir / "noise_robustness.csv", noise_rows, ["noise_level", "model", "mae_sio2_nm", "mae_tio2_nm", "mae_mean_nm", "spectrum_mse"])
     plot_noise(noise_rows, results_dir / "noise_robustness.png")
 
+    # 4. 少样本实验：减少训练集样本数，测试集保持不变。
     sample_rows = []
     for n_train in args.train_sizes:
         for label, alpha in [("NN", None), ("PINN", best["alpha"])]:
@@ -364,6 +396,7 @@ def main():
             sample_rows.append({"train_samples": n_train, "model": label, "alpha": "" if alpha is None else alpha, **evaluate_model(args, path, loader, wavelength, nk_sio2, nk_tio2, nk_si, input_dim)})
     write_csv(results_dir / "sample_efficiency.csv", sample_rows, ["train_samples", "model", "alpha", "mae_sio2_nm", "mae_tio2_nm", "mae_mean_nm", "spectrum_mse"])
     plot_sample(sample_rows, results_dir / "sample_efficiency.png")
+    # 5. 光谱残差图：直观看 NN/PINN 的 TMM 重构光谱是否贴近输入光谱。
     plot_residual(args, results_dir, nn_path, best["path"], spectra, wavelength, nk_sio2, nk_tio2, nk_si, input_dim)
 
     print("阶段 3 双层膜实验完成")

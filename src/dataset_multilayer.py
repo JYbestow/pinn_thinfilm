@@ -27,11 +27,13 @@ def generate_multilayer_dataset(
     use_material_files=False,
     material_dir=None,
 ):
-    """生成双层膜数据集，标签为 [d_SiO2, d_TiO2]。"""
+    """生成双层膜数据集，标签顺序固定为 [d_SiO2, d_TiO2]。"""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
 
+    # d1 对应 SiO2 厚度，d2 对应 TiO2 厚度。
+    # 每个样本随机生成一组 [d_SiO2, d_TiO2]，单位都是 nm。
     d1 = rng.uniform(d1_min, d1_max, size=(num_samples, 1)).astype(np.float32)
     d2 = rng.uniform(d2_min, d2_max, size=(num_samples, 1)).astype(np.float32)
     thickness = np.concatenate([d1, d2], axis=1).astype(np.float32)
@@ -39,6 +41,7 @@ def generate_multilayer_dataset(
 
     with torch.no_grad():
         if use_material_files:
+            # 正式实验推荐走这里：从 measure 文件夹读取 n/k 表，再插值到 400-900 nm 的 512 个波长点。
             material_dir = Path(material_dir) if material_dir is not None else default_material_dir()
             nk_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength, method="cubic")
             nk_tio2 = interpolate_nk(material_dir / "TiO2-Rutile.txt", wavelength, method="cubic")
@@ -51,6 +54,7 @@ def generate_multilayer_dataset(
                 nk_si,
             ).cpu().numpy().astype(np.float32)
         else:
+            # 快速 demo 走这里：TiO2 使用常数折射率，SiO2 和 Si 使用 tmm_multilayer.py 里的默认值。
             spectra = air_sio2_tio2_si_reflectance(
                 wavelength,
                 torch.from_numpy(thickness),
@@ -58,9 +62,11 @@ def generate_multilayer_dataset(
                 k_tio2=k_tio2,
             ).cpu().numpy().astype(np.float32)
 
+    # 数据划分为 70% 训练、15% 验证、15% 测试。
     train_idx, temp_idx = train_test_split(np.arange(num_samples), test_size=0.3, random_state=seed)
     val_idx, test_idx = train_test_split(temp_idx, test_size=0.5, random_state=seed)
 
+    # 同时保存完整数组和已经划分好的 npz，训练脚本直接读取 train/val/test 即可。
     np.save(output_dir / "wavelength.npy", wavelength.cpu().numpy().astype(np.float32))
     np.save(output_dir / "spectra.npy", spectra)
     np.save(output_dir / "thickness.npy", thickness)

@@ -20,8 +20,10 @@ def _as_complex_profile(value, device, num_points):
     """把标量或 [num_points] 数组统一成 [1, num_points] 复数张量。"""
     tensor = torch.as_tensor(value, device=device, dtype=torch.complex64)
     if tensor.ndim == 0:
+        # 常数折射率没有波长维度，需要复制到每个波长点。
         tensor = tensor.view(1, 1).expand(1, num_points)
     else:
+        # 材料表插值得到的 n(lambda)、k(lambda) 已经有波长维度。
         tensor = tensor.view(1, -1)
     return tensor
 
@@ -42,6 +44,8 @@ def _interface_matrix(n1, n2, batch_size):
     """界面矩阵 I。"""
     r = (n1 - n2) / (n1 + n2)
     t = 2.0 * n1 / (n1 + n2)
+    # n1、n2 的形状是 [1, num_points]，这里扩展到 [batch_size, num_points]，
+    # 方便后续每个样本、每个波长点一起并行计算。
     one = torch.ones((batch_size, n1.shape[1]), device=n1.device, dtype=torch.complex64)
     return one / t, r / t, r / t, one / t
 
@@ -49,6 +53,9 @@ def _interface_matrix(n1, n2, batch_size):
 def _right_multiply_propagation(matrix, n_layer, d_layer, wavelength):
     """右乘传播矩阵 P。"""
     m11, m12, m21, m22 = matrix
+    # delta 是光在当前膜层中传播一趟积累的相位。
+    # d_layer 形状为 [batch_size, 1]，wavelength 形状为 [1, num_points]，
+    # PyTorch 会自动广播成 [batch_size, num_points]。
     delta = 2.0 * torch.pi * n_layer * d_layer.to(torch.complex64) / wavelength.to(torch.complex64)
     p_forward = torch.exp(-1.0j * delta)
     p_backward = torch.exp(1.0j * delta)
@@ -82,22 +89,29 @@ def coherent_multilayer_reflectance(wavelength, thickness, n_list):
     if len(n_list) != num_layers + 2:
         raise ValueError("n_list 长度必须等于薄膜层数 + 2，即包含入射介质和衬底。")
 
+    # 把每一层的复折射率都整理成统一形状，后面矩阵计算就不需要区分
+    # “常数折射率”和“随波长变化的折射率”。
     n_profiles = [_as_complex_profile(n, device, num_points) for n in n_list]
     one = torch.ones((batch_size, num_points), device=device, dtype=torch.complex64)
     zero = torch.zeros((batch_size, num_points), device=device, dtype=torch.complex64)
     matrix = (one, zero, zero, one)
 
     for layer_idx in range(num_layers):
+        # 每一层薄膜前面都有一个界面矩阵，再乘这一层内部的传播矩阵。
+        # 对双层膜来说，这个循环依次处理 Air/SiO2 和 SiO2/TiO2 两个界面，
+        # 以及 SiO2、TiO2 两层膜内传播。
         interface = _interface_matrix(n_profiles[layer_idx], n_profiles[layer_idx + 1], batch_size)
         matrix = _matmul2(matrix, interface)
 
         d_layer = thickness[:, layer_idx].view(-1, 1)
         matrix = _right_multiply_propagation(matrix, n_profiles[layer_idx + 1], d_layer, wavelength)
 
+    # 最后还要乘最后一层薄膜到衬底的界面矩阵，例如 TiO2/Si。
     final_interface = _interface_matrix(n_profiles[-2], n_profiles[-1], batch_size)
     matrix = _matmul2(matrix, final_interface)
 
     m11, _, m21, _ = matrix
+    # 按当前矩阵定义，总反射系数取 M[1,0] / M[0,0]。
     r_total = m21 / m11
     return torch.abs(r_total) ** 2
 

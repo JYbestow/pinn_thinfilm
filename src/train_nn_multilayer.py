@@ -19,6 +19,7 @@ plt.rcParams["axes.unicode_minus"] = False
 
 
 def load_split(data_dir, split):
+    """读取 train/val/test 划分，并转成 PyTorch Dataset。"""
     data = np.load(Path(data_dir) / f"{split}.npz")
     x = torch.from_numpy(data["spectra"]).float()
     y = torch.from_numpy(data["thickness"]).float()
@@ -26,10 +27,12 @@ def load_split(data_dir, split):
 
 
 def normalize_thickness(thickness, d_min, d_max):
+    """把 nm 厚度归一化到 0-1，避免厚度 MSE 数值过大。"""
     return (thickness - d_min) / (d_max - d_min)
 
 
 def evaluate(model, loader, device):
+    """在测试集上计算每一层膜厚 MAE，以及两层平均 MAE。"""
     model.eval()
     preds, trues = [], []
     with torch.no_grad():
@@ -66,9 +69,11 @@ def main():
     val_loader = DataLoader(load_split(args.data_dir, "val"), batch_size=args.batch_size)
     test_loader = DataLoader(load_split(args.data_dir, "test"), batch_size=args.batch_size)
 
+    # d_min/d_max 是两层膜各自的厚度范围，顺序必须和标签 [d_SiO2, d_TiO2] 一致。
     d_min = torch.tensor([args.d1_min, args.d2_min], dtype=torch.float32, device=device).view(1, -1)
     d_max = torch.tensor([args.d1_max, args.d2_max], dtype=torch.float32, device=device).view(1, -1)
     input_dim = train_loader.dataset.tensors[0].shape[1]
+    # MultiThicknessMLP 输出两个厚度：[d_SiO2, d_TiO2]。
     model = MultiThicknessMLP(input_dim=input_dim, d_min=(args.d1_min, args.d2_min), d_max=(args.d1_max, args.d2_max)).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     criterion = nn.MSELoss()
@@ -82,6 +87,7 @@ def main():
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
             pred = model(x)
+            # 训练损失使用归一化厚度 MSE；评估时仍然看 nm 单位下的 MAE。
             loss = criterion(normalize_thickness(pred, d_min, d_max), normalize_thickness(y, d_min, d_max))
             loss.backward()
             optimizer.step()
@@ -100,6 +106,7 @@ def main():
         val_losses.append(val_loss)
         if val_loss < best_val:
             best_val = val_loss
+            # 保存验证集损失最小的模型，而不是最后一个 epoch 的模型。
             torch.save(model.state_dict(), results_dir / "nn_multilayer.pt")
 
     plt.figure(figsize=(6, 4))
