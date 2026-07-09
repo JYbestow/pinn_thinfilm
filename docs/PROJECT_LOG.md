@@ -408,6 +408,93 @@ python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir resu
 
 保留 MLP-PINN 作为当前主线模型，同时优化 1D-CNN 或 CNN + MLP 混合结构，并对不同厚度范围重新做 alpha sweep。
 
+## 阶段 4：多层固定结构扩展计划
+
+### 目标
+
+阶段 4 从双层膜扩展到固定周期多层膜：
+
+```text
+Air / (SiO2 / TiO2)^N / Si
+```
+
+第一步优先做 `N=2`，即 4 层膜：
+
+```text
+Air / SiO2 / TiO2 / SiO2 / TiO2 / Si
+```
+
+未知厚度为：
+
+```text
+[d1, d2, d3, d4]
+```
+
+### 物理假设
+
+继续沿用当前 TMM 假设：
+
+```text
+1. 垂直入射
+2. s 波
+3. 光滑界面
+4. 相干 TMM
+5. 不考虑 Rq 粗糙度
+6. 不考虑 p 波和 s/p 平均
+```
+
+### 当前实现计划
+
+新增脚本：
+
+```text
+src/stage4_multilayer_experiments.py
+```
+
+脚本功能：
+
+```text
+1. 通过 --num-periods 控制 SiO2/TiO2 周期数
+2. 自动构造 ["SiO2", "TiO2", "SiO2", "TiO2", ...] 材料序列
+3. 网络输出维度自动等于膜层数
+4. 训练时使用归一化厚度 MSE
+5. PINN 使用 L_total = L_thickness + alpha * L_spectrum
+6. 输出每层 MAE、平均 MAE、最大 MAE、光谱重构 MSE
+```
+
+计划输出：
+
+```text
+results/multilayer/layer_scaling_metrics.csv
+results/multilayer/layer_scaling_mae.png
+results/multilayer/periods_2/nn_vs_pinn.csv
+results/multilayer/periods_2/per_layer_mae.png
+results/multilayer/periods_2/prediction_scatter_layers.png
+results/multilayer/periods_2/reconstruction_with_residual.png
+results/multilayer/periods_2/noise_robustness.csv
+results/multilayer/periods_2/noise_robustness.png
+```
+
+### 层数递增实验
+
+阶段 4 会先比较：
+
+```text
+num_periods = 1, 2, 5, 10
+膜层数 = 2, 4, 10, 20
+```
+
+记录 NN 和 PINN 的：
+
+```text
+平均 MAE
+最大 MAE
+光谱 MSE
+训练时间
+```
+
+现阶段不直接做 100 层全参数版本。100 层仍按后续路线图分为周期共享厚度、分组共享厚度、全参数三步推进。
+
 ## 当前存在的问题
 
 ```text

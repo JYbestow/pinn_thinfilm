@@ -14,6 +14,7 @@
 阶段 1：单层膜 Air / SiO2 / Si 最小闭环 demo
 阶段 2：单层膜 NN vs PINN 对比、alpha 实验、噪声实验、少样本实验、残差图
 阶段 3：固定结构双层膜 Air / SiO2 / TiO2 / Si 实验，包括通用多层膜 TMM、材料 n/k cubic spline 插值、双层膜 NN/PINN、alpha sweep、噪声鲁棒性、光谱重构残差、少样本实验、MLP 与 1D-CNN 对比、不同厚度范围实验
+阶段 4：新增固定周期多层膜 Air / (SiO2 / TiO2)^N / Si 实验脚本，优先支持 N=2 的 4 层膜验证
 ```
 
 后续还会继续做传统优化精修和真实场景验证。
@@ -183,6 +184,7 @@ pinn_thinfilm/
 |   |   `-- advanced/          # 阶段 2 增强实验输出
 |   |-- bilayer/               # 阶段 3 双层膜输出
 |   |-- bilayer_analysis/      # 阶段 3 双层膜进一步分析输出
+|   |-- multilayer/            # 阶段 4 多层固定结构输出
 |   `-- .gitkeep
 |-- src/
 |   |-- tmm.py                 # 单层膜 TMM
@@ -198,7 +200,8 @@ pinn_thinfilm/
 |   |-- stage2_advanced_experiments.py
 |   |-- train_nn_multilayer.py
 |   |-- stage3_bilayer_experiments.py
-|   `-- stage3_bilayer_analysis.py
+|   |-- stage3_bilayer_analysis.py
+|   `-- stage4_multilayer_experiments.py
 `-- README.md
 ```
 
@@ -297,7 +300,13 @@ python src/stage3_bilayer_experiments.py --data-dir data/bilayer --results-dir r
 python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --material-dir materials --epochs 50 --sample-epochs 50 --arch-epochs 50 --range-epochs 50 --sample-repeats 3 --retrain
 ```
 
-8. 查看阶段记录和输出图表。
+8. 运行阶段 4 多层固定结构实验，先检查 N=2 的 4 层膜。
+
+```bash
+python src/stage4_multilayer_experiments.py --results-dir results/multilayer --material-dir materials --num-periods 2 --epochs 50 --retrain
+```
+
+9. 查看阶段记录和输出图表。
 
 ```text
 docs/PROJECT_LOG.md
@@ -574,6 +583,76 @@ PINN 在当前双层膜默认范围和噪声实验中表现出一定优势，
 3. 初版 1D-CNN 效果不如 MLP，需要继续优化结构
 4. 100-1000 nm 大厚度范围下当前 PINN 配置效果变差，需要重新调参
 ```
+
+## 阶段 4：多层固定结构 Air / (SiO2 / TiO2)^N / Si
+
+阶段 4 从双层膜扩展到固定周期多层膜：
+
+```text
+Air / (SiO2 / TiO2)^N / Si
+```
+
+第一步优先验证 `N=2`，也就是 4 层膜：
+
+```text
+Air / SiO2 / TiO2 / SiO2 / TiO2 / Si
+```
+
+未知厚度为：
+
+```text
+[d1, d2, d3, d4]
+```
+
+其中 `--num-periods` 控制周期数：
+
+```text
+--num-periods 2   -> 4 层膜
+--num-periods 5   -> 10 层膜
+--num-periods 10  -> 20 层膜
+```
+
+脚本会自动构造材料序列：
+
+```text
+["SiO2", "TiO2", "SiO2", "TiO2", ...]
+```
+
+默认物理假设仍然是垂直入射、s 波、光滑界面、相干 TMM，不考虑粗糙度 Rq、p 波和 s/p 平均。
+
+推荐先运行 4 层膜：
+
+```bash
+python src/stage4_multilayer_experiments.py --results-dir results/multilayer --material-dir materials --num-periods 2 --epochs 50 --retrain
+```
+
+如果只是检查流程，可以减少样本数和 epoch：
+
+```bash
+python src/stage4_multilayer_experiments.py --results-dir results_smoke/stage4 --material-dir materials --num-periods 2 --num-samples 200 --num-points 128 --epochs 1 --batch-size 32 --scaling-periods "1" --device cpu --retrain
+```
+
+主要输出：
+
+```text
+results/multilayer/layer_scaling_metrics.csv
+results/multilayer/layer_scaling_mae.png
+results/multilayer/periods_2/nn_vs_pinn.csv
+results/multilayer/periods_2/per_layer_mae.png
+results/multilayer/periods_2/prediction_scatter_layers.png
+results/multilayer/periods_2/reconstruction_with_residual.png
+results/multilayer/periods_2/noise_robustness.csv
+results/multilayer/periods_2/noise_robustness.png
+```
+
+层数递增实验默认比较：
+
+```text
+num_periods = 1, 2, 5, 10
+膜层数 = 2, 4, 10, 20
+```
+
+并记录 NN 和 PINN 的平均 MAE、最大 MAE、光谱 MSE 和训练时间。现阶段不要直接做 100 层全参数版本，先确认 4 层、10 层、20 层的趋势。
 
 ## 当前问题和 TODO
 
