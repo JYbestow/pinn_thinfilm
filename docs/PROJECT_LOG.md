@@ -53,7 +53,7 @@ R = abs(r_total)^2
 
 ## 材料折射率处理
 
-当前材料光学常数来自 `measure` 文件夹中的 txt 文件。材料数据通常包含：
+当前材料光学常数来自仓库内 `materials/` 文件夹中的 txt 文件。材料数据通常包含：
 
 ```text
 lambda, n, k
@@ -72,6 +72,15 @@ N_air = 1
 ```
 
 需要注意的是，常数折射率只适合作为快速 demo fallback。后续多层膜仿真不应长期使用常数折射率，而应优先使用材料数据库插值后的 n/k 数据。
+
+当前推荐材料目录结构：
+
+```text
+materials/
+|-- SiO2.txt
+|-- Si.txt
+`-- TiO2-Rutile.txt
+```
 
 ## 实验配置
 

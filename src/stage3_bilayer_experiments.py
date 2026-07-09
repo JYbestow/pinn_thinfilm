@@ -22,7 +22,7 @@ from dataset import add_gaussian_noise
 from dataset_multilayer import generate_multilayer_dataset
 from model import MultiThicknessMLP
 from tmm_multilayer import air_sio2_tio2_si_reflectance_dispersion
-from materials import default_material_dir, interpolate_nk
+from materials import default_material_dir, load_material_nk, split_complex_nk
 
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
@@ -110,9 +110,9 @@ def normalize_thickness(thickness, d_min, d_max):
 def load_material_profiles(args, wavelength, device):
     """读取 SiO2、TiO2、Si 的 n/k 表，并移动到当前计算设备。"""
     material_dir = Path(args.material_dir) if args.material_dir else default_material_dir()
-    nk_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength, method="cubic")
-    nk_tio2 = interpolate_nk(material_dir / "TiO2-Rutile.txt", wavelength, method="cubic")
-    nk_si = interpolate_nk(material_dir / "Si.txt", wavelength, method="cubic")
+    nk_sio2 = split_complex_nk(load_material_nk("SiO2", wavelength, material_dir))
+    nk_tio2 = split_complex_nk(load_material_nk("TiO2-Rutile", wavelength, material_dir))
+    nk_si = split_complex_nk(load_material_nk("Si", wavelength, material_dir))
     return tuple((n.to(device), k.to(device)) for n, k in [nk_sio2, nk_tio2, nk_si])
 
 
@@ -300,7 +300,7 @@ def main():
     parser = argparse.ArgumentParser(description="运行阶段 3：双层膜 NN/PINN 实验。")
     parser.add_argument("--data-dir", type=str, default="data/bilayer")
     parser.add_argument("--results-dir", type=str, default="results/bilayer")
-    parser.add_argument("--material-dir", type=str, default=None)
+    parser.add_argument("--material-dir", type=str, default="materials")
     parser.add_argument("--num-samples", type=int, default=10000)
     parser.add_argument("--num-points", type=int, default=512)
     parser.add_argument("--d-min", type=float, default=50.0)

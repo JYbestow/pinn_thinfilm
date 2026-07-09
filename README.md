@@ -62,12 +62,23 @@ R = abs(r_total)^2
 
 ## 材料折射率处理
 
-正式实验推荐使用 `measure` 文件夹中的材料折射率表：
+正式实验默认使用仓库内 `materials/` 文件夹中的材料折射率表：
 
 ```text
-../measure/SiO2.txt
-../measure/Si.txt
-../measure/TiO2-Rutile.txt
+materials/SiO2.txt
+materials/Si.txt
+materials/TiO2-Rutile.txt
+```
+
+为了保证代码可复现，建议将常用材料 n/k 数据文件随项目一起保存到 `materials/` 目录。若因版权或数据来源原因不提交材料文件，也需要用户手动放入该目录，或使用 `--material-dir` 指定其他材料目录。
+
+材料目录结构：
+
+```text
+materials/
+|-- SiO2.txt
+|-- Si.txt
+`-- TiO2-Rutile.txt
 ```
 
 材料文件通常包含：
@@ -155,6 +166,10 @@ d_norm = (d - d_min) / (d_max - d_min)
 
 ```text
 pinn_thinfilm/
+|-- materials/
+|   |-- SiO2.txt
+|   |-- Si.txt
+|   `-- TiO2-Rutile.txt
 |-- data/
 |   |-- material_single/       # 使用材料文件生成的单层膜数据
 |   |-- bilayer/               # 双层膜数据
@@ -240,10 +255,10 @@ NVIDIA GeForce RTX 5060 Laptop GPU
 python src/dataset.py --output-dir data --num-samples 10000
 ```
 
-正式实验，使用 `measure` 中的材料折射率表：
+正式实验，使用 `materials` 中的材料折射率表：
 
 ```bash
-python src/dataset.py --output-dir data/material_single --num-samples 10000 --use-material-files
+python src/dataset.py --output-dir data/material_single --num-samples 10000 --use-material-files --material-dir materials
 ```
 
 如果使用 `data/material_single`，后面的 `--data-dir` 也要改成 `data/material_single`。
@@ -389,15 +404,15 @@ python src/dataset_multilayer.py --output-dir data/bilayer --num-samples 10000
 正式实验，使用材料折射率表：
 
 ```bash
-python src/dataset_multilayer.py --output-dir data/bilayer --num-samples 10000 --use-material-files
+python src/dataset_multilayer.py --output-dir data/bilayer --num-samples 10000 --use-material-files --material-dir materials
 ```
 
 默认读取：
 
 ```text
-../measure/SiO2.txt
-../measure/TiO2-Rutile.txt
-../measure/Si.txt
+materials/SiO2.txt
+materials/TiO2-Rutile.txt
+materials/Si.txt
 ```
 
 ### 2. 训练双层膜普通 NN
@@ -419,7 +434,7 @@ results/bilayer/nn_baseline/nn_multilayer_loss.png
 ### 3. 运行双层膜完整实验
 
 ```bash
-python src/stage3_bilayer_experiments.py --data-dir data/bilayer --results-dir results/bilayer --epochs 50 --repeats 3 --sample-epochs 50 --retrain
+python src/stage3_bilayer_experiments.py --data-dir data/bilayer --results-dir results/bilayer --material-dir materials --epochs 50 --repeats 3 --sample-epochs 50 --retrain
 ```
 
 阶段 3 主要输出：
@@ -452,13 +467,13 @@ results/bilayer/models/
 推荐运行：
 
 ```bash
-python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --epochs 50 --sample-epochs 50 --arch-epochs 50 --range-epochs 50 --sample-repeats 3 --retrain
+python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --material-dir materials --epochs 50 --sample-epochs 50 --arch-epochs 50 --range-epochs 50 --sample-repeats 3 --retrain
 ```
 
 如果只是检查流程，可以先用较少 epoch：
 
 ```bash
-python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --epochs 5 --sample-epochs 5 --arch-epochs 5 --range-epochs 5 --sample-repeats 1
+python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --material-dir materials --epochs 5 --sample-epochs 5 --arch-epochs 5 --range-epochs 5 --sample-repeats 1
 ```
 
 主要输出：

@@ -1,11 +1,18 @@
 """材料折射率文件读取与插值。
 
-材料文件格式参考 measure 文件夹中的 txt：
+默认从仓库根目录下的 materials/ 读取材料数据，例如：
+
+materials/SiO2.txt
+materials/Si.txt
+materials/TiO2-Rutile.txt
+
+材料文件格式为三列：
 
 Wavelength(nm)    n    k
 400               ...  ...
 """
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -13,27 +20,60 @@ import torch
 from scipy.interpolate import CubicSpline
 
 
+MATERIAL_FILE_MAP = {
+    "SiO2": "SiO2.txt",
+    "Si": "Si.txt",
+    "TiO2": "TiO2-Rutile.txt",
+    "TiO2-Rutile": "TiO2-Rutile.txt",
+}
+
+
+def project_root():
+    """返回仓库根目录。"""
+    return Path(__file__).resolve().parents[1]
+
+
+def default_material_dir():
+    """默认材料目录：仓库内部的 materials 文件夹。"""
+    return project_root() / "materials"
+
+
 def load_nk_table(path):
     """读取三列材料表：[wavelength_nm, n, k]。"""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"找不到材料文件: {path}\n"
+            "请将材料折射率 txt 文件放入仓库内 materials/ 目录，"
+            "或使用 --material-dir 指定材料文件所在目录。"
+        )
     data = np.genfromtxt(path, skip_header=1)
+    if data.ndim == 1:
+        data = data.reshape(1, -1)
     data = data[~np.isnan(data).any(axis=1)]
+    if data.shape[1] < 3:
+        raise ValueError(f"材料文件格式错误: {path}，应至少包含三列 wavelength, n, k。")
     return data[:, 0].astype(np.float32), data[:, 1].astype(np.float32), data[:, 2].astype(np.float32)
 
 
-def interpolate_nk(path, wavelength, method="cubic"):
-    """把材料表插值到目标波长网格上。"""
+def _prepare_wavelength(wavelength):
     if torch.is_tensor(wavelength):
-        wavelength_np = wavelength.detach().cpu().numpy().astype(np.float32)
-        device = wavelength.device
-    else:
-        wavelength_np = np.asarray(wavelength, dtype=np.float32)
-        device = None
+        return wavelength.detach().cpu().numpy().astype(np.float32), wavelength.device
+    return np.asarray(wavelength, dtype=np.float32), None
 
+
+def _interpolate_table(path, wavelength, method="cubic"):
+    """把材料表插值到目标波长网格上，返回 n_tensor, k_tensor。"""
+    wavelength_np, device = _prepare_wavelength(wavelength)
     wl, n, k = load_nk_table(path)
+
     if wavelength_np.min() < wl.min() or wavelength_np.max() > wl.max():
-        raise ValueError(
+        warnings.warn(
             f"{path} 的波长范围是 {wl.min():.1f}-{wl.max():.1f} nm，"
-            f"不能覆盖目标范围 {wavelength_np.min():.1f}-{wavelength_np.max():.1f} nm。"
+            f"目标范围是 {wavelength_np.min():.1f}-{wavelength_np.max():.1f} nm。"
+            "当前将进行外推，请检查材料数据是否覆盖实验波长范围。",
+            UserWarning,
+            stacklevel=2,
         )
 
     if method == "cubic":
@@ -44,6 +84,7 @@ def interpolate_nk(path, wavelength, method="cubic"):
         k_interp = np.interp(wavelength_np, wl, k).astype(np.float32)
     else:
         raise ValueError(f"未知插值方法: {method}")
+
     n_tensor = torch.from_numpy(n_interp)
     k_tensor = torch.from_numpy(k_interp)
     if device is not None:
@@ -52,6 +93,32 @@ def interpolate_nk(path, wavelength, method="cubic"):
     return n_tensor, k_tensor
 
 
-def default_material_dir():
-    """默认材料目录：项目同级的 measure 文件夹。"""
-    return Path(__file__).resolve().parents[2] / "measure"
+def interpolate_nk(path, wavelength, method="cubic"):
+    """兼容旧调用：直接根据文件路径返回 n(lambda), k(lambda)。"""
+    return _interpolate_table(path, wavelength, method=method)
+
+
+def load_material_nk(material_name, wavelength_grid, material_dir="materials", method="cubic"):
+    """读取材料并返回复折射率 N(lambda)=n(lambda)+1j*k(lambda)。
+
+    material_name 支持：
+    Air, SiO2, Si, TiO2, TiO2-Rutile
+    """
+    if material_name == "Air":
+        if torch.is_tensor(wavelength_grid):
+            return torch.ones_like(wavelength_grid, dtype=torch.complex64)
+        return torch.ones_like(torch.as_tensor(wavelength_grid, dtype=torch.float32), dtype=torch.complex64)
+
+    if material_name not in MATERIAL_FILE_MAP:
+        supported = ", ".join(["Air", *MATERIAL_FILE_MAP.keys()])
+        raise ValueError(f"未知材料: {material_name}。支持材料: {supported}")
+
+    material_dir = Path(material_dir)
+    path = material_dir / MATERIAL_FILE_MAP[material_name]
+    n, k = _interpolate_table(path, wavelength_grid, method=method)
+    return n.to(torch.complex64) + 1.0j * k.to(torch.complex64)
+
+
+def split_complex_nk(complex_n):
+    """把复折射率 N 拆成 n 和 k 两个实数张量，兼容旧的 TMM 调用。"""
+    return complex_n.real.float(), complex_n.imag.float()

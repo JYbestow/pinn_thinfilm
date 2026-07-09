@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
 
-from materials import default_material_dir, interpolate_nk
+from materials import default_material_dir, load_material_nk, split_complex_nk
 from tmm import default_wavelength, single_layer_reflectance
 from tmm import single_layer_reflectance_dispersion
 
@@ -47,8 +47,8 @@ def generate_dataset(
     with torch.no_grad():
         if use_material_files:
             material_dir = Path(material_dir) if material_dir is not None else default_material_dir()
-            n_sio2, k_sio2 = interpolate_nk(material_dir / "SiO2.txt", wavelength)
-            n_si, k_si = interpolate_nk(material_dir / "Si.txt", wavelength)
+            n_sio2, k_sio2 = split_complex_nk(load_material_nk("SiO2", wavelength, material_dir))
+            n_si, k_si = split_complex_nk(load_material_nk("Si", wavelength, material_dir))
             spectra = single_layer_reflectance_dispersion(
                 wavelength,
                 torch.from_numpy(thickness),
@@ -83,8 +83,8 @@ def main():
     parser.add_argument("--num-points", type=int, default=512)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--noise-level", type=float, default=0.0)
-    parser.add_argument("--use-material-files", action="store_true", help="使用 measure 文件夹中的 n/k 表。")
-    parser.add_argument("--material-dir", type=str, default=None)
+    parser.add_argument("--use-material-files", action="store_true", help="使用 materials 文件夹中的 n/k 表。")
+    parser.add_argument("--material-dir", type=str, default="materials")
     args = parser.parse_args()
 
     spectra, thickness = generate_dataset(
