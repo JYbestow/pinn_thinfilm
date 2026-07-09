@@ -495,6 +495,81 @@ num_periods = 1, 2, 5, 10
 
 现阶段不直接做 100 层全参数版本。100 层仍按后续路线图分为周期共享厚度、分组共享厚度、全参数三步推进。
 
+## 阶段 4 版本 A：周期膜共享厚度反演
+
+### 背景
+
+全参数多层膜实验已经能跑通，但初步结果显示，直接让网络输出每一层独立厚度并不稳定。4 层膜平均 MAE 较高，10 层和 20 层平均 MAE 接近厚度范围中值误差，说明模型可能退化为预测厚度均值。
+
+因此当前不继续直接做全参数 100 层，而是先做 100 层周期膜的版本 A。
+
+### 版本 A 思路
+
+目标结构仍然是：
+
+```text
+Air / (SiO2 / TiO2)^N / Si
+```
+
+但网络不输出每一层独立厚度，而是只输出两个共享参数：
+
+```text
+[d_SiO2_shared, d_TiO2_shared]
+```
+
+含义是：
+
+```text
+所有 SiO2 层共用 d_SiO2_shared
+所有 TiO2 层共用 d_TiO2_shared
+```
+
+例如 `N=10` 时，结构是 20 层膜，但 TMM 厚度向量由两个共享参数展开得到：
+
+```text
+[d_SiO2, d_TiO2, d_SiO2, d_TiO2, ...]
+```
+
+### 新增脚本
+
+```text
+src/stage4_periodic_shared_experiments.py
+```
+
+脚本功能：
+
+```text
+1. 支持 --num-periods，例如 1、2、5、10、25、50
+2. 网络输出维度固定为 2
+3. TMM 重构时将共享厚度展开为 2*num_periods 层
+4. 分别训练 NN 和 PINN
+5. PINN 使用 L_total = L_thickness + alpha * L_spectrum
+6. 输出 d_SiO2_shared MAE、d_TiO2_shared MAE、平均 MAE、光谱 MSE
+```
+
+计划输出：
+
+```text
+results/periodic_shared/period_scaling_metrics.csv
+results/periodic_shared/period_scaling_mae.png
+results/periodic_shared/periods_{N}/nn_vs_pinn.csv
+results/periodic_shared/periods_{N}/prediction_scatter.png
+results/periodic_shared/periods_{N}/reconstruction_with_residual.png
+results/periodic_shared/periods_{N}/noise_robustness.csv
+results/periodic_shared/periods_{N}/noise_robustness.png
+```
+
+### 周期数递增实验
+
+默认比较：
+
+```text
+num_periods = 1, 2, 5, 10, 25, 50
+膜层数 = 2, 4, 10, 20, 50, 100
+```
+
+该实验用于验证：在周期结构假设成立时，只反演两个共享厚度参数是否比全参数多层膜更稳定。这是通向 100 层周期膜的版本 A。
+
 ## 当前存在的问题
 
 ```text
@@ -504,7 +579,8 @@ num_periods = 1, 2, 5, 10
 4. 少样本条件下 PINN 优势不稳定
 5. 1D-CNN 初版效果不如 MLP，需要优化结构
 6. 100-1000 nm 大厚度范围下当前 PINN 配置不稳定，需要重新搜索 alpha、训练轮数和网络结构
-7. 后续扩展到 100 层时，TMM 计算效率、网络输出维度和反问题多解性都会成为主要挑战
+7. 全参数多层膜直接扩展效果不好，模型可能退化为预测厚度均值
+8. 后续扩展到 100 层时，TMM 计算效率、网络输出维度和反问题多解性都会成为主要挑战
 ```
 
 ## 后续计划

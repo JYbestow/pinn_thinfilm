@@ -1,0 +1,473 @@
+"""阶段 4 版本 A：周期膜共享厚度反演。
+
+结构为 Air / (SiO2 / TiO2)^N / Si，但网络只输出两个共享厚度：
+[d_SiO2_shared, d_TiO2_shared]。
+
+送入 TMM 时再展开为：
+[d_SiO2, d_TiO2, d_SiO2, d_TiO2, ...]
+"""
+
+import argparse
+import csv
+import random
+import time
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import torch
+from torch import nn
+from torch.utils.data import DataLoader, TensorDataset
+from sklearn.model_selection import train_test_split
+from tqdm import tqdm
+
+from dataset import add_gaussian_noise
+from materials import default_material_dir, load_material_nk
+from model import MultiThicknessMLP
+from tmm import default_wavelength
+from tmm_multilayer import coherent_multilayer_reflectance
+
+plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "Arial Unicode MS", "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
+
+
+def parse_int_list(value):
+    """把 '1,2,5,10,25,50' 转成整数列表。"""
+    return [int(item.strip()) for item in value.split(",") if item.strip()]
+
+
+def parse_float_list(value):
+    """把 '0,0.01,0.03' 转成浮点数列表。"""
+    return [float(item.strip()) for item in value.split(",") if item.strip()]
+
+
+def alpha_tag(alpha):
+    """把 alpha 转成适合文件名的字符串。"""
+    return f"{alpha:g}".replace("-", "m").replace(".", "p")
+
+
+def set_seed(seed):
+    """固定随机种子，便于复现实验。"""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def write_csv(path, rows, fieldnames):
+    """保存 csv，使用 utf-8-sig 方便 Excel 打开。"""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def build_layer_materials(num_periods):
+    """构造 Air/(SiO2/TiO2)^N/Si 中间的薄膜层材料序列。"""
+    if num_periods < 1:
+        raise ValueError("--num-periods 必须大于等于 1。")
+    return ["SiO2", "TiO2"] * num_periods
+
+
+def material_to_table_name(material):
+    """TiO2 使用 rutile 数据表。"""
+    return "TiO2-Rutile" if material == "TiO2" else material
+
+
+def load_n_list(layer_materials, wavelength, material_dir, device):
+    """读取 Air / 周期膜 / Si 的复折射率列表。"""
+    material_dir = Path(material_dir) if material_dir else default_material_dir()
+    n_list = [load_material_nk("Air", wavelength, material_dir).to(device)]
+    for material in layer_materials:
+        n_list.append(load_material_nk(material_to_table_name(material), wavelength, material_dir).to(device))
+    n_list.append(load_material_nk("Si", wavelength, material_dir).to(device))
+    return n_list
+
+
+def expand_shared_thickness(shared_thickness, num_periods):
+    """把 [d_SiO2_shared, d_TiO2_shared] 展开成 2N 层厚度。
+
+    输入:
+        shared_thickness: [batch_size, 2]
+
+    输出:
+        full_thickness: [batch_size, 2*num_periods]
+    """
+    return shared_thickness.repeat(1, num_periods)
+
+
+def simulate_spectra(wavelength, shared_thickness, n_list, num_periods, batch_size, device):
+    """用共享厚度生成周期膜光谱。"""
+    spectra_batches = []
+    with torch.no_grad():
+        for start in range(0, len(shared_thickness), batch_size):
+            shared = torch.from_numpy(shared_thickness[start : start + batch_size]).float().to(device)
+            full_thickness = expand_shared_thickness(shared, num_periods)
+            spectra = coherent_multilayer_reflectance(wavelength, full_thickness, n_list)
+            spectra_batches.append(spectra.cpu().numpy().astype(np.float32))
+    return np.concatenate(spectra_batches, axis=0)
+
+
+def generate_dataset(args, num_periods):
+    """随机生成共享厚度标签，并用展开后的厚度调用 TMM 生成光谱。"""
+    set_seed(args.seed + num_periods)
+    device = torch.device(args.device)
+    layer_materials = build_layer_materials(num_periods)
+    wavelength = default_wavelength(num_points=args.num_points).to(device)
+    n_list = load_n_list(layer_materials, wavelength, args.material_dir, device)
+
+    rng = np.random.default_rng(args.seed + num_periods)
+    shared_thickness = rng.uniform(args.d_min, args.d_max, size=(args.num_samples, 2)).astype(np.float32)
+    spectra = simulate_spectra(wavelength, shared_thickness, n_list, num_periods, args.sim_batch_size, device)
+
+    train_idx, temp_idx = train_test_split(np.arange(args.num_samples), test_size=0.3, random_state=args.seed)
+    val_idx, test_idx = train_test_split(temp_idx, test_size=0.5, random_state=args.seed)
+    return {
+        "num_periods": num_periods,
+        "num_layers": 2 * num_periods,
+        "layer_materials": layer_materials,
+        "wavelength": wavelength,
+        "n_list": n_list,
+        "train": (spectra[train_idx], shared_thickness[train_idx]),
+        "val": (spectra[val_idx], shared_thickness[val_idx]),
+        "test": (spectra[test_idx], shared_thickness[test_idx]),
+    }
+
+
+def make_loader(spectra, thickness, batch_size, shuffle=False, seed=42):
+    """把光谱和共享厚度标签包装成 DataLoader。"""
+    dataset = TensorDataset(torch.from_numpy(spectra).float(), torch.from_numpy(thickness).float())
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+    return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, generator=generator if shuffle else None)
+
+
+def normalize_thickness(thickness, d_min, d_max):
+    """训练时在 [0, 1] 归一化厚度上计算 MSE。"""
+    return (thickness - d_min) / (d_max - d_min)
+
+
+def make_model(input_dim, d_min, d_max, device):
+    """周期共享版本的网络输出维度固定为 2。"""
+    return MultiThicknessMLP(input_dim=input_dim, d_min=(d_min, d_min), d_max=(d_max, d_max)).to(device)
+
+
+def train_model(args, data, model_path, alpha, seed):
+    """训练普通 NN 或 PINN。
+
+    NN 只使用共享厚度监督损失；
+    PINN 额外把两个共享厚度展开后送入 TMM，计算光谱重构损失。
+    """
+    set_seed(seed)
+    device = torch.device(args.device)
+    model_path = Path(model_path)
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    spectra_train, thickness_train = data["train"]
+    spectra_val, thickness_val = data["val"]
+    input_dim = spectra_train.shape[1]
+    model = make_model(input_dim, args.d_min, args.d_max, device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    criterion = nn.MSELoss()
+    d_min = torch.tensor([[args.d_min, args.d_min]], dtype=torch.float32, device=device)
+    d_max = torch.tensor([[args.d_max, args.d_max]], dtype=torch.float32, device=device)
+    train_loader = make_loader(spectra_train, thickness_train, args.batch_size, shuffle=True, seed=seed)
+    val_loader = make_loader(spectra_val, thickness_val, args.batch_size)
+    is_pinn = alpha is not None
+    best_val = float("inf")
+
+    start_time = time.perf_counter()
+    for _ in tqdm(range(args.epochs), desc=f"训练 {model_path.stem}"):
+        model.train()
+        for x, y in train_loader:
+            x, y = x.to(device), y.to(device)
+            optimizer.zero_grad()
+            pred_shared = model(x)
+            loss = criterion(normalize_thickness(pred_shared, d_min, d_max), normalize_thickness(y, d_min, d_max))
+            if is_pinn:
+                pred_full = expand_shared_thickness(pred_shared, data["num_periods"])
+                recon = coherent_multilayer_reflectance(data["wavelength"], pred_full, data["n_list"])
+                loss = loss + alpha * criterion(recon, x)
+            loss.backward()
+            optimizer.step()
+
+        model.eval()
+        val_loss_sum = 0.0
+        with torch.no_grad():
+            for x, y in val_loader:
+                x, y = x.to(device), y.to(device)
+                pred_shared = model(x)
+                val_loss = criterion(normalize_thickness(pred_shared, d_min, d_max), normalize_thickness(y, d_min, d_max))
+                if is_pinn:
+                    pred_full = expand_shared_thickness(pred_shared, data["num_periods"])
+                    recon = coherent_multilayer_reflectance(data["wavelength"], pred_full, data["n_list"])
+                    val_loss = val_loss + alpha * criterion(recon, x)
+                val_loss_sum += val_loss.item() * x.size(0)
+        val_loss_mean = val_loss_sum / len(val_loader.dataset)
+        if val_loss_mean < best_val:
+            best_val = val_loss_mean
+            torch.save(model.state_dict(), model_path)
+    return time.perf_counter() - start_time
+
+
+def load_model(args, model_path, input_dim):
+    """加载输出维度为 2 的共享厚度模型。"""
+    device = torch.device(args.device)
+    model = make_model(input_dim, args.d_min, args.d_max, device)
+    model.load_state_dict(torch.load(model_path, map_location=device))
+    model.eval()
+    return model
+
+
+def evaluate_model(args, data, model_path, spectra=None, thickness=None):
+    """计算共享厚度 MAE 和 TMM 光谱重构 MSE。"""
+    device = torch.device(args.device)
+    if spectra is None or thickness is None:
+        spectra, thickness = data["test"]
+    loader = make_loader(spectra.astype(np.float32), thickness.astype(np.float32), args.batch_size)
+    model = load_model(args, model_path, spectra.shape[1])
+    preds, trues, spec_losses = [], [], []
+    with torch.no_grad():
+        for x, y in loader:
+            x = x.to(device)
+            pred_shared = model(x)
+            pred_full = expand_shared_thickness(pred_shared, data["num_periods"])
+            recon = coherent_multilayer_reflectance(data["wavelength"], pred_full, data["n_list"])
+            preds.append(pred_shared.cpu())
+            trues.append(y)
+            spec_losses.append(torch.mean((recon - x) ** 2).cpu())
+    pred = torch.cat(preds).numpy()
+    true = torch.cat(trues).numpy()
+    mae_each = np.mean(np.abs(pred - true), axis=0)
+    return {
+        "mae_sio2_shared_nm": float(mae_each[0]),
+        "mae_tio2_shared_nm": float(mae_each[1]),
+        "mae_mean_nm": float(np.mean(mae_each)),
+        "spectrum_mse": float(torch.stack(spec_losses).mean().item()),
+        "pred": pred,
+        "true": true,
+    }
+
+
+def metric_row(model_name, alpha, metrics, data, train_time_s):
+    """把评估结果整理为 csv 行。"""
+    return {
+        "num_periods": data["num_periods"],
+        "num_layers": data["num_layers"],
+        "model": model_name,
+        "alpha": "" if alpha is None else alpha,
+        "mae_sio2_shared_nm": metrics["mae_sio2_shared_nm"],
+        "mae_tio2_shared_nm": metrics["mae_tio2_shared_nm"],
+        "mae_mean_nm": metrics["mae_mean_nm"],
+        "spectrum_mse": metrics["spectrum_mse"],
+        "train_time_s": train_time_s,
+    }
+
+
+def plot_prediction_scatter(nn_metrics, pinn_metrics, output_path):
+    """画两个共享厚度参数的预测散点图。"""
+    names = ["d_SiO2_shared", "d_TiO2_shared"]
+    true = nn_metrics["true"]
+    pred_nn = nn_metrics["pred"]
+    pred_pinn = pinn_metrics["pred"]
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4))
+    for idx, ax in enumerate(axes):
+        ax.scatter(true[:, idx], pred_nn[:, idx], s=10, alpha=0.35, label="NN")
+        ax.scatter(true[:, idx], pred_pinn[:, idx], s=10, alpha=0.35, label="PINN")
+        low = min(true[:, idx].min(), pred_nn[:, idx].min(), pred_pinn[:, idx].min())
+        high = max(true[:, idx].max(), pred_nn[:, idx].max(), pred_pinn[:, idx].max())
+        ax.plot([low, high], [low, high], "k--", linewidth=1)
+        ax.set_xlabel("真实厚度 (nm)")
+        ax.set_ylabel("预测厚度 (nm)")
+        ax.set_title(names[idx])
+        ax.legend()
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200)
+    plt.close()
+
+
+def plot_reconstruction_residual(args, data, nn_path, pinn_path, output_path):
+    """随机选一个测试样本，画输入光谱、重构光谱和残差。"""
+    device = torch.device(args.device)
+    spectra, _ = data["test"]
+    sample_id = int(np.random.default_rng(args.seed).integers(0, len(spectra)))
+    x = torch.from_numpy(spectra[sample_id : sample_id + 1]).float().to(device)
+    recon_map = {}
+    for label, path in [("NN", nn_path), ("PINN", pinn_path)]:
+        model = load_model(args, path, spectra.shape[1])
+        with torch.no_grad():
+            pred_shared = model(x)
+            pred_full = expand_shared_thickness(pred_shared, data["num_periods"])
+            recon = coherent_multilayer_reflectance(data["wavelength"], pred_full, data["n_list"]).cpu().numpy()[0]
+        recon_map[label] = recon
+
+    wl = data["wavelength"].detach().cpu().numpy()
+    input_spec = spectra[sample_id]
+    fig, axes = plt.subplots(2, 1, figsize=(7, 6), sharex=True)
+    axes[0].plot(wl, input_spec, label="R_input", linewidth=2)
+    axes[0].plot(wl, recon_map["NN"], "--", label="R_recon_NN")
+    axes[0].plot(wl, recon_map["PINN"], "--", label="R_recon_PINN")
+    axes[0].set_ylabel("反射率")
+    axes[0].legend()
+    axes[1].plot(wl, recon_map["NN"] - input_spec, label="residual_NN")
+    axes[1].plot(wl, recon_map["PINN"] - input_spec, label="residual_PINN")
+    axes[1].axhline(0, color="k", linewidth=1)
+    axes[1].set_xlabel("波长 (nm)")
+    axes[1].set_ylabel("残差")
+    axes[1].legend()
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200)
+    plt.close()
+
+
+def plot_noise(rows, output_path):
+    """画噪声鲁棒性曲线。"""
+    plt.figure(figsize=(7, 4))
+    for model in sorted({row["model"] for row in rows}):
+        sub = [row for row in rows if row["model"] == model]
+        plt.plot([row["noise_level"] * 100 for row in sub], [row["mae_mean_nm"] for row in sub], marker="o", label=model)
+    plt.xlabel("噪声水平 (%)")
+    plt.ylabel("共享厚度平均 MAE (nm)")
+    plt.title("周期共享厚度噪声鲁棒性")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200)
+    plt.close()
+
+
+def plot_period_scaling(rows, output_path):
+    """画周期数递增时的平均 MAE。"""
+    plt.figure(figsize=(7, 4))
+    for model in sorted({row["model"] for row in rows}):
+        sub = sorted([row for row in rows if row["model"] == model], key=lambda item: item["num_periods"])
+        plt.plot([row["num_periods"] for row in sub], [row["mae_mean_nm"] for row in sub], marker="o", label=model)
+    plt.xlabel("周期数 N")
+    plt.ylabel("共享厚度平均 MAE (nm)")
+    plt.title("周期膜共享厚度：周期数递增实验")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200)
+    plt.close()
+
+
+def run_period(args, num_periods, make_detail_plots=False):
+    """运行某个周期数下的 NN/PINN 对比。"""
+    data = generate_dataset(args, num_periods)
+    period_dir = Path(args.results_dir) / f"periods_{num_periods}"
+    models_dir = period_dir / "models"
+    period_dir.mkdir(parents=True, exist_ok=True)
+    models_dir.mkdir(parents=True, exist_ok=True)
+    nn_path = models_dir / "nn.pt"
+    pinn_path = models_dir / f"pinn_alpha_{alpha_tag(args.alpha)}.pt"
+
+    train_time_nn = 0.0
+    train_time_pinn = 0.0
+    if args.retrain or not nn_path.exists():
+        train_time_nn = train_model(args, data, nn_path, None, args.seed + num_periods)
+    if args.retrain or not pinn_path.exists():
+        train_time_pinn = train_model(args, data, pinn_path, args.alpha, args.seed + num_periods + 1000)
+
+    nn_metrics = evaluate_model(args, data, nn_path)
+    pinn_metrics = evaluate_model(args, data, pinn_path)
+    rows = [
+        metric_row("NN", None, nn_metrics, data, train_time_nn),
+        metric_row("PINN", args.alpha, pinn_metrics, data, train_time_pinn),
+    ]
+    fieldnames = [
+        "num_periods",
+        "num_layers",
+        "model",
+        "alpha",
+        "mae_sio2_shared_nm",
+        "mae_tio2_shared_nm",
+        "mae_mean_nm",
+        "spectrum_mse",
+        "train_time_s",
+    ]
+    write_csv(period_dir / "nn_vs_pinn.csv", rows, fieldnames)
+
+    if make_detail_plots:
+        plot_prediction_scatter(nn_metrics, pinn_metrics, period_dir / "prediction_scatter.png")
+        plot_reconstruction_residual(args, data, nn_path, pinn_path, period_dir / "reconstruction_with_residual.png")
+
+        spectra, thickness = data["test"]
+        noise_rows = []
+        for noise in args.noise_levels:
+            noisy = spectra if noise == 0 else add_gaussian_noise(spectra, noise, seed=args.seed + 99)
+            for model_name, path in [("NN", nn_path), ("PINN", pinn_path)]:
+                metrics = evaluate_model(args, data, path, spectra=noisy, thickness=thickness)
+                noise_rows.append(
+                    {
+                        "noise_level": noise,
+                        "model": model_name,
+                        "mae_sio2_shared_nm": metrics["mae_sio2_shared_nm"],
+                        "mae_tio2_shared_nm": metrics["mae_tio2_shared_nm"],
+                        "mae_mean_nm": metrics["mae_mean_nm"],
+                        "spectrum_mse": metrics["spectrum_mse"],
+                    }
+                )
+        noise_fields = ["noise_level", "model", "mae_sio2_shared_nm", "mae_tio2_shared_nm", "mae_mean_nm", "spectrum_mse"]
+        write_csv(period_dir / "noise_robustness.csv", noise_rows, noise_fields)
+        plot_noise(noise_rows, period_dir / "noise_robustness.png")
+
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description="运行阶段 4 版本 A：周期膜共享厚度反演。")
+    parser.add_argument("--results-dir", type=str, default="results/periodic_shared")
+    parser.add_argument("--material-dir", type=str, default="materials")
+    parser.add_argument("--num-periods", type=int, default=10)
+    parser.add_argument("--scaling-periods", type=parse_int_list, default=parse_int_list("1,2,5,10,25,50"))
+    parser.add_argument("--num-samples", type=int, default=10000)
+    parser.add_argument("--num-points", type=int, default=512)
+    parser.add_argument("--d-min", type=float, default=50.0)
+    parser.add_argument("--d-max", type=float, default=500.0)
+    parser.add_argument("--epochs", type=int, default=50)
+    parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--sim-batch-size", type=int, default=1024)
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--alpha", type=float, default=1.0)
+    parser.add_argument("--noise-levels", type=parse_float_list, default=parse_float_list("0,0.01,0.03,0.05,0.10"))
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--retrain", action="store_true")
+    parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
+    args = parser.parse_args()
+
+    results_dir = Path(args.results_dir)
+    results_dir.mkdir(parents=True, exist_ok=True)
+
+    completed = {}
+    completed[args.num_periods] = run_period(args, args.num_periods, make_detail_plots=True)
+
+    scaling_rows = []
+    for num_periods in args.scaling_periods:
+        rows = completed[num_periods] if num_periods in completed else run_period(args, num_periods, make_detail_plots=False)
+        completed[num_periods] = rows
+        scaling_rows.extend(rows)
+
+    fieldnames = [
+        "num_periods",
+        "num_layers",
+        "model",
+        "alpha",
+        "mae_sio2_shared_nm",
+        "mae_tio2_shared_nm",
+        "mae_mean_nm",
+        "spectrum_mse",
+        "train_time_s",
+    ]
+    write_csv(results_dir / "period_scaling_metrics.csv", scaling_rows, fieldnames)
+    plot_period_scaling(scaling_rows, results_dir / "period_scaling_mae.png")
+
+    print("阶段 4 周期共享厚度实验完成")
+    print(f"主实验周期数: {args.num_periods}，实际膜层数: {2 * args.num_periods}")
+    print("网络输出维度: 2，即 [d_SiO2_shared, d_TiO2_shared]")
+    print(f"结果目录: {results_dir}")
+
+
+if __name__ == "__main__":
+    main()

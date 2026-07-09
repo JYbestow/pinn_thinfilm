@@ -15,6 +15,7 @@
 阶段 2：单层膜 NN vs PINN 对比、alpha 实验、噪声实验、少样本实验、残差图
 阶段 3：固定结构双层膜 Air / SiO2 / TiO2 / Si 实验，包括通用多层膜 TMM、材料 n/k cubic spline 插值、双层膜 NN/PINN、alpha sweep、噪声鲁棒性、光谱重构残差、少样本实验、MLP 与 1D-CNN 对比、不同厚度范围实验
 阶段 4：新增固定周期多层膜 Air / (SiO2 / TiO2)^N / Si 实验脚本，优先支持 N=2 的 4 层膜验证
+阶段 4 版本 A：新增周期膜共享厚度反演，只输出 [d_SiO2_shared, d_TiO2_shared]，用于通向 100 层周期膜
 ```
 
 后续还会继续做传统优化精修和真实场景验证。
@@ -185,6 +186,7 @@ pinn_thinfilm/
 |   |-- bilayer/               # 阶段 3 双层膜输出
 |   |-- bilayer_analysis/      # 阶段 3 双层膜进一步分析输出
 |   |-- multilayer/            # 阶段 4 多层固定结构输出
+|   |-- periodic_shared/       # 阶段 4 版本 A：周期共享厚度输出
 |   `-- .gitkeep
 |-- src/
 |   |-- tmm.py                 # 单层膜 TMM
@@ -201,7 +203,8 @@ pinn_thinfilm/
 |   |-- train_nn_multilayer.py
 |   |-- stage3_bilayer_experiments.py
 |   |-- stage3_bilayer_analysis.py
-|   `-- stage4_multilayer_experiments.py
+|   |-- stage4_multilayer_experiments.py
+|   `-- stage4_periodic_shared_experiments.py
 `-- README.md
 ```
 
@@ -306,7 +309,13 @@ python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir resu
 python src/stage4_multilayer_experiments.py --results-dir results/multilayer --material-dir materials --num-periods 2 --epochs 50 --retrain
 ```
 
-9. 查看阶段记录和输出图表。
+9. 运行阶段 4 版本 A：周期膜共享厚度实验。
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --retrain
+```
+
+10. 查看阶段记录和输出图表。
 
 ```text
 docs/PROJECT_LOG.md
@@ -653,6 +662,63 @@ num_periods = 1, 2, 5, 10
 ```
 
 并记录 NN 和 PINN 的平均 MAE、最大 MAE、光谱 MSE 和训练时间。现阶段不要直接做 100 层全参数版本，先确认 4 层、10 层、20 层的趋势。
+
+### 阶段 4 版本 A：周期膜共享厚度反演
+
+全参数多层膜脚本会让网络输出每一层的独立厚度。例如 20 层膜就需要输出 20 个厚度参数。当前实验已经能跑通，但 4 层膜平均 MAE 较高，10 层和 20 层平均 MAE 接近厚度范围中值误差，说明模型可能退化为预测厚度均值。因此现阶段不要直接做全参数 100 层。
+
+版本 A 改为周期共享厚度：
+
+```text
+Air / (SiO2 / TiO2)^N / Si
+```
+
+网络只输出两个参数：
+
+```text
+[d_SiO2_shared, d_TiO2_shared]
+```
+
+送入 TMM 时再展开成：
+
+```text
+[d_SiO2, d_TiO2, d_SiO2, d_TiO2, ...]
+```
+
+例如 `N=10` 时，真实结构是 20 层膜，但反演参数仍然只有两个。这是通向 100 层周期膜的版本 A。
+
+推荐运行：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --retrain
+```
+
+如果只是检查流程：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results_smoke/periodic_shared --material-dir materials --num-periods 2 --num-samples 200 --num-points 128 --epochs 1 --batch-size 32 --scaling-periods "1,2" --device cpu --retrain
+```
+
+主要输出：
+
+```text
+results/periodic_shared/period_scaling_metrics.csv
+results/periodic_shared/period_scaling_mae.png
+results/periodic_shared/periods_{N}/nn_vs_pinn.csv
+results/periodic_shared/periods_{N}/prediction_scatter.png
+results/periodic_shared/periods_{N}/reconstruction_with_residual.png
+results/periodic_shared/periods_{N}/noise_robustness.csv
+results/periodic_shared/periods_{N}/noise_robustness.png
+```
+
+周期数递增实验默认比较：
+
+```text
+num_periods = 1, 2, 5, 10, 25, 50
+膜层数 = 2, 4, 10, 20, 50, 100
+```
+
+该实验记录 `d_SiO2_shared MAE`、`d_TiO2_shared MAE`、平均 MAE、光谱 MSE 和训练时间。
 
 ## 当前问题和 TODO
 
