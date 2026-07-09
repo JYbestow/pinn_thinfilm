@@ -27,7 +27,10 @@ def load_split(data_dir, split):
 
 
 def normalize_thickness(thickness, d_min, d_max):
-    """把 nm 厚度归一化到 0-1，避免厚度 MSE 数值过大。"""
+    """把 nm 厚度归一化到 0-1，避免厚度 MSE 数值过大。
+
+    thickness、d_min、d_max 都按层排列，例如双层膜形状是 [batch_size, 2]。
+    """
     return (thickness - d_min) / (d_max - d_min)
 
 
@@ -42,6 +45,8 @@ def evaluate(model, loader, device):
             trues.append(y)
     pred = torch.cat(preds).numpy()
     true = torch.cat(trues).numpy()
+    # 每一列对应一层膜，因此 axis=0 是对测试集样本求平均，
+    # 得到 [d_SiO2_MAE, d_TiO2_MAE]。
     mae_each = np.mean(np.abs(pred - true), axis=0)
     mae_mean = float(np.mean(mae_each))
     return mae_each, mae_mean
@@ -88,6 +93,7 @@ def main():
             optimizer.zero_grad()
             pred = model(x)
             # 训练损失使用归一化厚度 MSE；评估时仍然看 nm 单位下的 MAE。
+            # 普通 NN 只包含这一项：L = L_thickness。
             loss = criterion(normalize_thickness(pred, d_min, d_max), normalize_thickness(y, d_min, d_max))
             loss.backward()
             optimizer.step()

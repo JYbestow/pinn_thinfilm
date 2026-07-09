@@ -109,8 +109,12 @@ def main():
             pred = model(x)
             recon = single_layer_reflectance(wavelength, pred)
 
+            # loss_thick：厚度监督损失，在归一化厚度 [0, 1] 上计算。
             loss_thick = criterion(normalize_thickness(pred), normalize_thickness(y))
+            # loss_spec：光谱重构损失，让 TMM(d_pred) 得到的 R_recon 接近输入 R_input。
             loss_spec = criterion(recon, x)
+            # alpha 控制物理光谱损失的权重：
+            # alpha 越大，训练越强调“预测厚度经过 TMM 后能重构输入光谱”。
             loss = loss_thick + args.alpha * loss_spec
             loss.backward()
             optimizer.step()
@@ -133,6 +137,7 @@ def main():
                 pred = model(x)
                 recon = single_layer_reflectance(wavelength, pred)
                 val_thick = criterion(normalize_thickness(pred), normalize_thickness(y))
+                # 验证集总损失和训练集保持一致，便于选择最优 PINN 权重。
                 val_total += (val_thick + args.alpha * criterion(recon, x)).item() * x.size(0)
         val_total /= len(val_loader.dataset)
         history["val_total"].append(val_total)

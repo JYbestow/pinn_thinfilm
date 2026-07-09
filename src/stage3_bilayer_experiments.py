@@ -103,7 +103,10 @@ def make_loader(spectra, thickness, batch_size):
 
 
 def normalize_thickness(thickness, d_min, d_max):
-    """训练时使用归一化厚度 MSE，评估时再输出 nm 单位误差。"""
+    """训练时使用归一化厚度 MSE，评估时再输出 nm 单位误差。
+
+    双层膜中 thickness、d_min、d_max 的形状可广播为 [batch_size, 2]。
+    """
     return (thickness - d_min) / (d_max - d_min)
 
 
@@ -149,11 +152,14 @@ def train_model(args, model_path, alpha, seed, max_train_samples=None):
             optimizer.zero_grad()
             pred = model(x)
             # 第一项：监督学习损失，约束预测厚度接近真实厚度。
+            # 这就是 L_thickness = MSE(d_pred_norm, d_true_norm)。
             loss = criterion(normalize_thickness(pred, d_min, d_max), normalize_thickness(y, d_min, d_max))
             if is_pinn:
                 # 第二项：物理约束损失。把预测厚度重新送入 TMM，
                 # 要求重构光谱 R_recon 尽量接近输入光谱 R_input。
                 recon = air_sio2_tio2_si_reflectance_dispersion(wavelength, pred, nk_sio2, nk_tio2, nk_si)
+                # alpha 是光谱损失权重，总损失为：
+                # L_total = L_thickness + alpha * L_spectrum。
                 loss = loss + alpha * criterion(recon, x)
             loss.backward()
             optimizer.step()
@@ -202,6 +208,7 @@ def evaluate_model(args, model_path, loader, wavelength, nk_sio2, nk_tio2, nk_si
             spec_losses.append(torch.mean((recon - x) ** 2).cpu())
     pred = torch.cat(preds).numpy()
     true = torch.cat(trues).numpy()
+    # axis=0 表示对所有测试样本求平均；axis=1 的两列分别是 SiO2 和 TiO2。
     mae_each = np.mean(np.abs(pred - true), axis=0)
     return {
         "mae_sio2_nm": float(mae_each[0]),
@@ -377,6 +384,8 @@ def main():
     # 3. 噪声鲁棒性：只在测试集输入光谱上加噪声，厚度真值不变。
     noise_rows = []
     for noise in args.noise_levels:
+        # add_gaussian_noise 会把加噪后的反射率裁剪到 [0, 1]，
+        # 这里不改变测试集真实厚度，只考察模型对输入光谱噪声的敏感性。
         noisy = spectra if noise == 0 else add_gaussian_noise(spectra, noise, seed=args.seed + 99)
         noisy_loader = make_loader(noisy, thickness, args.batch_size)
         for label, path in [("NN", nn_path), ("PINN", best["path"])]:

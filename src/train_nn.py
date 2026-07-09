@@ -37,7 +37,9 @@ def evaluate_thickness(model, loader, device):
             trues.append(y)
     pred = torch.cat(preds, dim=0)
     true = torch.cat(trues, dim=0)
+    # MAE 是平均绝对误差，单位仍然是 nm，用来直观看厚度预测偏差。
     mae = torch.mean(torch.abs(pred - true)).item()
+    # 相对误差 = |预测厚度 - 真实厚度| / 真实厚度，最后转成百分比。
     rel = torch.mean(torch.abs(pred - true) / true).item() * 100.0
     return mae, rel
 
@@ -93,6 +95,8 @@ def main():
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
             pred = model(x)
+            # loss_thickness：厚度监督损失。
+            # 这里先把 nm 厚度归一化到 [0, 1]，避免厚度 MSE 数值过大。
             loss = criterion(normalize_thickness(pred), normalize_thickness(y))
             loss.backward()
             optimizer.step()

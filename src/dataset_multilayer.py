@@ -27,7 +27,12 @@ def generate_multilayer_dataset(
     use_material_files=False,
     material_dir=None,
 ):
-    """生成双层膜数据集，标签顺序固定为 [d_SiO2, d_TiO2]。"""
+    """生成双层膜数据集，标签顺序固定为 [d_SiO2, d_TiO2]。
+
+    输出数组形状：
+        spectra: [num_samples, num_points]
+        thickness: [num_samples, 2]
+    """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
@@ -37,6 +42,7 @@ def generate_multilayer_dataset(
     d1 = rng.uniform(d1_min, d1_max, size=(num_samples, 1)).astype(np.float32)
     d2 = rng.uniform(d2_min, d2_max, size=(num_samples, 1)).astype(np.float32)
     thickness = np.concatenate([d1, d2], axis=1).astype(np.float32)
+    # wavelength 是 TMM 的横轴，默认 400-900 nm，共 num_points 个采样点。
     wavelength = default_wavelength(num_points=num_points)
 
     with torch.no_grad():

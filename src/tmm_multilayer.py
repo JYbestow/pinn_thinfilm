@@ -41,7 +41,12 @@ def _matmul2(a, b):
 
 
 def _interface_matrix(n1, n2, batch_size):
-    """界面矩阵 I。"""
+    """界面矩阵 I。
+
+    这里使用光滑界面、垂直入射、s 波的 Fresnel 系数：
+    r = (N1 - N2) / (N1 + N2)
+    t = 2*N1 / (N1 + N2)
+    """
     r = (n1 - n2) / (n1 + n2)
     t = 2.0 * n1 / (n1 + n2)
     # n1、n2 的形状是 [1, num_points]，这里扩展到 [batch_size, num_points]，
@@ -51,7 +56,11 @@ def _interface_matrix(n1, n2, batch_size):
 
 
 def _right_multiply_propagation(matrix, n_layer, d_layer, wavelength):
-    """右乘传播矩阵 P。"""
+    """右乘传播矩阵 P。
+
+    传播矩阵描述光在某一层薄膜内部传播产生的相位延迟：
+    delta = 2*pi*N*d/lambda。
+    """
     m11, m12, m21, m22 = matrix
     # delta 是光在当前膜层中传播一趟积累的相位。
     # d_layer 形状为 [batch_size, 1]，wavelength 形状为 [1, num_points]，
@@ -103,6 +112,9 @@ def coherent_multilayer_reflectance(wavelength, thickness, n_list):
         interface = _interface_matrix(n_profiles[layer_idx], n_profiles[layer_idx + 1], batch_size)
         matrix = _matmul2(matrix, interface)
 
+        # d_layer 是当前膜层厚度，形状 [batch_size, 1]；
+        # n_profiles[layer_idx + 1] 是当前膜层折射率，形状 [1, num_points]。
+        # 两者相乘后得到每个样本、每个波长点的相位。
         d_layer = thickness[:, layer_idx].view(-1, 1)
         matrix = _right_multiply_propagation(matrix, n_profiles[layer_idx + 1], d_layer, wavelength)
 

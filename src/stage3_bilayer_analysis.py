@@ -121,10 +121,12 @@ def make_loader(spectra, thickness, batch_size):
 
 
 def normalize_thickness(thickness, d_min, d_max):
+    """把 nm 厚度映射到 [0, 1]，用于计算 L_thickness。"""
     return (thickness - d_min) / (d_max - d_min)
 
 
 def load_material_profiles(material_dir, wavelength, device):
+    """读取三种材料的 n/k 色散，并放到 CPU 或 GPU 上供 TMM 使用。"""
     material_dir = Path(material_dir) if material_dir else default_material_dir()
     nk_sio2 = split_complex_nk(load_material_nk("SiO2", wavelength, material_dir))
     nk_tio2 = split_complex_nk(load_material_nk("TiO2-Rutile", wavelength, material_dir))
@@ -133,6 +135,7 @@ def load_material_profiles(material_dir, wavelength, device):
 
 
 def make_model(arch, input_dim, d_min, d_max, device):
+    """根据 arch 创建模型：mlp 是全连接网络，cnn 是一维卷积网络。"""
     d_min_pair = (d_min, d_min)
     d_max_pair = (d_max, d_max)
     if arch == "mlp":
@@ -177,9 +180,12 @@ def train_model(args, data_dir, model_path, arch, alpha, seed, d_min, d_max, max
             x, y = x.to(device), y.to(device)
             optimizer.zero_grad()
             pred = model(x)
+            # 厚度监督项：L_thickness = MSE(d_pred_norm, d_true_norm)。
             loss = criterion(normalize_thickness(pred, d_min_tensor, d_max_tensor), normalize_thickness(y, d_min_tensor, d_max_tensor))
             if is_pinn:
+                # 光谱物理项：L_spectrum = MSE(TMM(d_pred), R_input)。
                 recon = air_sio2_tio2_si_reflectance_dispersion(wavelength, pred, nk_sio2, nk_tio2, nk_si)
+                # alpha 控制光谱物理项在总损失中的占比。
                 loss = loss + alpha * criterion(recon, x)
             loss.backward()
             optimizer.step()
@@ -220,12 +226,14 @@ def evaluate_model(args, data_dir, model_path, arch, d_min, d_max):
         for x, y in loader:
             x = x.to(device)
             pred = model(x)
+            # 评估时对 NN 和 PINN 都计算 R_recon，便于比较物理一致性。
             recon = air_sio2_tio2_si_reflectance_dispersion(wavelength, pred, nk_sio2, nk_tio2, nk_si)
             preds.append(pred.cpu())
             trues.append(y)
             spec_losses.append(torch.mean((recon - x) ** 2).cpu())
     pred = torch.cat(preds).numpy()
     true = torch.cat(trues).numpy()
+    # 双层膜每一列分别计算 MAE，再取平均得到 mae_mean_nm。
     mae_each = np.mean(np.abs(pred - true), axis=0)
     metrics = {
         "mae_sio2_nm": float(mae_each[0]),
@@ -237,6 +245,7 @@ def evaluate_model(args, data_dir, model_path, arch, d_min, d_max):
 
 
 def plot_prediction_scatter(true, pred_nn, pred_pinn, output_path):
+    """分别画 SiO2 和 TiO2 的预测厚度 vs 真实厚度散点图。"""
     layer_names = ["SiO2", "TiO2"]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     for idx, ax in enumerate(axes):
@@ -255,6 +264,7 @@ def plot_prediction_scatter(true, pred_nn, pred_pinn, output_path):
 
 
 def plot_error_histogram(true, pred_nn, pred_pinn, output_path):
+    """分别画两层膜的误差分布，观察误差是否集中在 0 附近。"""
     layer_names = ["SiO2", "TiO2"]
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     for idx, ax in enumerate(axes):

@@ -22,9 +22,11 @@ class ThicknessMLP(nn.Module):
         )
 
     def forward(self, x):
+        # x: [batch_size, 512]，表示一条反射率光谱的 512 个采样点。
         raw = self.net(x)
 
         # sigmoid 把网络原始输出限制到 0-1，再映射到 [d_min, d_max]。
+        # 返回形状为 [batch_size, 1]，单位 nm。
         return self.d_min + torch.sigmoid(raw) * (self.d_max - self.d_min)
 
 
@@ -54,6 +56,9 @@ class MultiThicknessMLP(nn.Module):
         )
 
     def forward(self, x):
+        # x: [batch_size, num_wavelengths]。
+        # 双层膜时返回 d_pred: [batch_size, 2]，
+        # 两列依次是 [d_SiO2, d_TiO2]，单位 nm。
         raw = self.net(x)
         # 每个输出通道都先经过 sigmoid 限制到 0-1，
         # 再分别映射到对应膜层的厚度范围。
@@ -93,6 +98,8 @@ class SpectrumCNN1D(nn.Module):
 
     def forward(self, x):
         # 输入 x 原本是 [batch_size, 512]，Conv1d 需要 [batch_size, channels, length]。
+        # 这里 channels=1，length=num_wavelengths，卷积沿波长方向提取局部光谱特征。
         x = x.unsqueeze(1)
         raw = self.head(self.features(x))
+        # 输出形状和 MultiThicknessMLP 一样，双层膜时为 [batch_size, 2]。
         return self.d_min + torch.sigmoid(raw) * (self.d_max - self.d_min)

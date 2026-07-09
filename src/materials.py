@@ -47,9 +47,14 @@ def load_nk_table(path):
             "请将材料折射率 txt 文件放入仓库内 materials/ 目录，"
             "或使用 --material-dir 指定材料文件所在目录。"
         )
+    # 材料文件来自折射率数据库，通常第一行是表头：
+    # Wavelength(nm)    n    k
+    # 这里用 genfromtxt 读入数值列，并跳过第一行表头。
     data = np.genfromtxt(path, skip_header=1)
     if data.ndim == 1:
         data = data.reshape(1, -1)
+    # 有些 txt 文件中可能有空行或非数值行，读进来会变成 NaN；
+    # 这里把这些行删掉，避免后面的插值函数报错。
     data = data[~np.isnan(data).any(axis=1)]
     if data.shape[1] < 3:
         raise ValueError(f"材料文件格式错误: {path}，应至少包含三列 wavelength, n, k。")
@@ -77,6 +82,9 @@ def _interpolate_table(path, wavelength, method="cubic"):
         )
 
     if method == "cubic":
+        # cubic spline 会分别拟合 n(lambda) 和 k(lambda)，
+        # 再在目标 wavelength_np 网格上取值。这样 TMM 在 512 个波长点
+        # 上都能拿到连续材料色散 N(lambda)=n+i*k。
         n_interp = CubicSpline(wl, n)(wavelength_np).astype(np.float32)
         k_interp = CubicSpline(wl, k)(wavelength_np).astype(np.float32)
     elif method == "linear":

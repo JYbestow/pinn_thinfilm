@@ -175,7 +175,8 @@ pinn_thinfilm/
 |   |-- bilayer/               # 双层膜数据
 |   `-- .gitkeep
 |-- docs/
-|   `-- PROJECT_LOG.md         # 项目阶段记录
+|   |-- PROJECT_LOG.md         # 项目阶段记录
+|   `-- CODE_WALKTHROUGH.md    # 核心代码中文导读
 |-- results/
 |   |-- stage1/                # 阶段 1 输出
 |   |-- stage2/                # 阶段 2 输出
@@ -300,6 +301,7 @@ python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir resu
 
 ```text
 docs/PROJECT_LOG.md
+docs/CODE_WALKTHROUGH.md
 results/
 ```
 
