@@ -214,9 +214,13 @@ def train_model(args, data, model_path, alpha, seed, loss_log_dir=None, loss_log
     is_pinn = alpha is not None
     best_val = float("inf")
     history = []
+    if is_pinn:
+        train_desc = f"N={data['num_periods']} 层={data['num_layers']} PINN alpha={alpha:g} warmup={args.warmup_epochs}"
+    else:
+        train_desc = f"N={data['num_periods']} 层={data['num_layers']} NN"
 
     start_time = time.perf_counter()
-    for epoch in tqdm(range(args.epochs), desc=f"训练 {model_path.stem}"):
+    for epoch in tqdm(range(args.epochs), desc=train_desc):
         model.train()
         sum_total = 0.0
         sum_thickness = 0.0
@@ -435,7 +439,9 @@ def run_alpha_sweep(args, num_periods):
     loss_dir = period_dir / "alpha_sweep_loss_logs"
     models_dir.mkdir(parents=True, exist_ok=True)
     rows = []
+    print(f"\n[alpha sweep] N={num_periods}, 膜层数={data['num_layers']}, alpha 个数={len(args.sweep_alphas)}")
     for alpha in args.sweep_alphas:
+        print(f"[alpha sweep] N={num_periods}, alpha={alpha:g}")
         model_path = models_dir / f"pinn_alpha_{alpha_tag(alpha)}.pt"
         if args.retrain or not model_path.exists():
             train_model(
@@ -469,6 +475,8 @@ def run_alpha_sweep(args, num_periods):
 def run_period(args, num_periods, make_detail_plots=False):
     """运行某个周期数下的 NN/PINN 对比。"""
     data = generate_dataset(args, num_periods)
+    mode = "主实验/详细图" if make_detail_plots else "层数递增"
+    print(f"\n[{mode}] N={num_periods}, 膜层数={data['num_layers']}, 输出参数=2")
     period_dir = Path(args.results_dir) / f"periods_{num_periods}"
     models_dir = period_dir / "models"
     period_dir.mkdir(parents=True, exist_ok=True)
