@@ -37,6 +37,9 @@ results/stage2/advanced/*
 !results/bilayer/
 results/bilayer/*
 !results/bilayer/.gitkeep
+!results/bilayer_analysis/
+results/bilayer_analysis/*
+!results/bilayer_analysis/.gitkeep
 results_*/
 *.pt
 

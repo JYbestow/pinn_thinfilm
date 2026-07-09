@@ -58,3 +58,41 @@ class MultiThicknessMLP(nn.Module):
         # 每个输出通道都先经过 sigmoid 限制到 0-1，
         # 再分别映射到对应膜层的厚度范围。
         return self.d_min + torch.sigmoid(raw) * (self.d_max - self.d_min)
+
+
+class SpectrumCNN1D(nn.Module):
+    """用于光谱反演的简单 1D-CNN。
+
+    MLP 会把 512 个光谱点当成普通特征向量。
+    1D-CNN 会沿波长方向做卷积，更强调相邻波长点之间的局部形状变化。
+    双层膜时输出 [d_SiO2, d_TiO2]。
+    """
+
+    def __init__(self, input_dim=512, d_min=(50.0, 50.0), d_max=(500.0, 500.0)):
+        super().__init__()
+        self.register_buffer("d_min", torch.tensor(d_min, dtype=torch.float32).view(1, -1))
+        self.register_buffer("d_max", torch.tensor(d_max, dtype=torch.float32).view(1, -1))
+        output_dim = len(d_min)
+        self.features = nn.Sequential(
+            nn.Conv1d(1, 16, kernel_size=9, padding=4),
+            nn.ReLU(),
+            nn.MaxPool1d(2),
+            nn.Conv1d(16, 32, kernel_size=7, padding=3),
+            nn.ReLU(),
+            nn.MaxPool1d(2),
+            nn.Conv1d(32, 64, kernel_size=5, padding=2),
+            nn.ReLU(),
+            nn.AdaptiveAvgPool1d(16),
+        )
+        self.head = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(64 * 16, 128),
+            nn.ReLU(),
+            nn.Linear(128, output_dim),
+        )
+
+    def forward(self, x):
+        # 输入 x 原本是 [batch_size, 512]，Conv1d 需要 [batch_size, channels, length]。
+        x = x.unsqueeze(1)
+        raw = self.head(self.features(x))
+        return self.d_min + torch.sigmoid(raw) * (self.d_max - self.d_min)

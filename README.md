@@ -108,6 +108,7 @@ pinn_thinfilm/
 |   |-- stage2/                # 阶段 2 输出
 |   |   `-- advanced/          # 阶段 2 增强实验输出
 |   |-- bilayer/               # 阶段 3 双层膜输出
+|   |-- bilayer_analysis/      # 阶段 3 双层膜进一步分析输出
 |   `-- .gitkeep
 |-- src/
 |   |-- tmm.py                 # 单层膜 TMM
@@ -122,7 +123,8 @@ pinn_thinfilm/
 |   |-- stage2_experiments.py  # 阶段 2 基础实验
 |   |-- stage2_advanced_experiments.py
 |   |-- train_nn_multilayer.py
-|   `-- stage3_bilayer_experiments.py
+|   |-- stage3_bilayer_experiments.py
+|   `-- stage3_bilayer_analysis.py
 `-- README.md
 ```
 
@@ -375,6 +377,46 @@ results/bilayer/sample_efficiency.csv
 results/bilayer/sample_efficiency.png
 results/bilayer/reconstruction_with_residual.png
 results/bilayer/models/
+```
+
+### 4. 运行双层膜进一步分析
+
+该脚本用于补充阶段 3 的结果分析：
+
+```text
+1. 分别画 d_SiO2 和 d_TiO2 的 NN/PINN 预测散点图
+2. 输出每层厚度误差分布直方图
+3. 少样本实验每个样本数重复训练 3 次，输出均值和标准差
+4. 比较 MLP 和 1D-CNN
+5. 比较 50-300 nm、50-500 nm、100-1000 nm 三种厚度范围
+```
+
+推荐运行：
+
+```bash
+python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --epochs 50 --sample-epochs 50 --arch-epochs 50 --range-epochs 50 --sample-repeats 3 --retrain
+```
+
+如果只是检查流程，可以先用较少 epoch：
+
+```bash
+python src/stage3_bilayer_analysis.py --data-dir data/bilayer --results-dir results/bilayer_analysis --epochs 5 --sample-epochs 5 --arch-epochs 5 --range-epochs 5 --sample-repeats 1
+```
+
+主要输出：
+
+```text
+results/bilayer_analysis/prediction_metrics.csv
+results/bilayer_analysis/prediction_scatter_nn_vs_pinn.png
+results/bilayer_analysis/error_histogram_nn_vs_pinn.png
+results/bilayer_analysis/sample_efficiency_raw.csv
+results/bilayer_analysis/sample_efficiency_mean_std.csv
+results/bilayer_analysis/sample_efficiency_mean_std.png
+results/bilayer_analysis/architecture_comparison.csv
+results/bilayer_analysis/architecture_comparison.png
+results/bilayer_analysis/thickness_range_metrics.csv
+results/bilayer_analysis/thickness_range_comparison.png
+results/bilayer_analysis/models/
 ```
 
 ## 快速冒烟测试
