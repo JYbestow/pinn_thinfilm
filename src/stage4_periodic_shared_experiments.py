@@ -168,7 +168,7 @@ def make_model(input_dim, d_min, d_max, device):
     return MultiThicknessMLP(input_dim=input_dim, d_min=(d_min, d_min), d_max=(d_max, d_max)).to(device)
 
 
-def save_loss_components(history, output_dir, prefix="pinn_loss_components"):
+def save_loss_components(history, output_dir, prefix="pinn_loss_components", warmup_epochs=0):
     """保存 PINN 每个 epoch 的总损失、厚度损失和光谱损失。"""
     if not history:
         return
@@ -182,6 +182,8 @@ def save_loss_components(history, output_dir, prefix="pinn_loss_components"):
     plt.plot([row["epoch"] for row in history], [row["loss_total"] for row in history], label="总损失")
     plt.plot([row["epoch"] for row in history], [row["loss_thickness"] for row in history], label="厚度损失")
     plt.plot([row["epoch"] for row in history], [row["loss_spectrum"] for row in history], label="光谱损失")
+    if warmup_epochs > 0:
+        plt.axvline(warmup_epochs, color="k", linestyle="--", linewidth=1, label="warm-up 结束")
     plt.xlabel("训练轮数 Epoch")
     plt.ylabel("损失")
     plt.title("PINN 损失组成")
@@ -273,7 +275,7 @@ def train_model(args, data, model_path, alpha, seed, loss_log_dir=None, loss_log
             best_val = val_loss_mean
             torch.save(model.state_dict(), model_path)
     if is_pinn and loss_log_dir is not None:
-        save_loss_components(history, loss_log_dir, loss_log_prefix)
+        save_loss_components(history, loss_log_dir, loss_log_prefix, warmup_epochs=args.warmup_epochs)
     return time.perf_counter() - start_time
 
 
@@ -329,6 +331,40 @@ def metric_row(model_name, alpha, metrics, data, train_time_s):
         "spectrum_mse": metrics["spectrum_mse"],
         "train_time_s": train_time_s,
     }
+
+
+def make_period_summary_rows(rows, warmup_epochs):
+    """把 NN/PINN 长表整理成周期递增实验的一行对照表。"""
+    grouped = {}
+    for row in rows:
+        grouped.setdefault(row["num_periods"], {})[row["model"]] = row
+
+    summary_rows = []
+    for num_periods in sorted(grouped):
+        group = grouped[num_periods]
+        if "NN" not in group or "PINN" not in group:
+            continue
+        nn = group["NN"]
+        pinn = group["PINN"]
+        summary_rows.append(
+            {
+                "num_periods": num_periods,
+                "num_layers": nn["num_layers"],
+                "alpha": pinn["alpha"],
+                "warmup_epochs": warmup_epochs,
+                "nn_mae_sio2_shared_nm": nn["mae_sio2_shared_nm"],
+                "nn_mae_tio2_shared_nm": nn["mae_tio2_shared_nm"],
+                "nn_mae_mean_nm": nn["mae_mean_nm"],
+                "nn_spectrum_mse": nn["spectrum_mse"],
+                "pinn_mae_sio2_shared_nm": pinn["mae_sio2_shared_nm"],
+                "pinn_mae_tio2_shared_nm": pinn["mae_tio2_shared_nm"],
+                "pinn_mae_mean_nm": pinn["mae_mean_nm"],
+                "pinn_spectrum_mse": pinn["spectrum_mse"],
+                "nn_train_time_s": nn["train_time_s"],
+                "pinn_train_time_s": pinn["train_time_s"],
+            }
+        )
+    return summary_rows
 
 
 def plot_prediction_scatter(nn_metrics, pinn_metrics, output_path):
@@ -405,9 +441,9 @@ def plot_noise(rows, output_path):
 def plot_period_scaling(rows, output_path):
     """画周期数递增时的平均 MAE。"""
     plt.figure(figsize=(7, 4))
-    for model in sorted({row["model"] for row in rows}):
-        sub = sorted([row for row in rows if row["model"] == model], key=lambda item: item["num_periods"])
-        plt.plot([row["num_periods"] for row in sub], [row["mae_mean_nm"] for row in sub], marker="o", label=model)
+    sub = sorted(rows, key=lambda item: item["num_periods"])
+    plt.plot([row["num_periods"] for row in sub], [row["nn_mae_mean_nm"] for row in sub], marker="o", label="NN")
+    plt.plot([row["num_periods"] for row in sub], [row["pinn_mae_mean_nm"] for row in sub], marker="o", label="PINN")
     plt.xlabel("周期数 N")
     plt.ylabel("共享厚度平均 MAE (nm)")
     plt.title("周期膜共享厚度：周期数递增实验")
@@ -425,6 +461,32 @@ def plot_alpha_sweep(rows, output_path):
     plt.xlabel("alpha")
     plt.ylabel("共享厚度平均 MAE (nm)")
     plt.title("周期共享厚度 alpha sweep")
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200)
+    plt.close()
+
+
+def mean_std(values):
+    """返回均值和样本标准差；只有一次重复时标准差记为 0。"""
+    values = np.asarray(values, dtype=np.float64)
+    std = float(values.std(ddof=1)) if len(values) > 1 else 0.0
+    return float(values.mean()), std
+
+
+def plot_key_alpha_repeats(rows, output_path):
+    """画关键 alpha 重复实验的平均 MAE 误差棒。"""
+    plt.figure(figsize=(7, 4))
+    plt.errorbar(
+        [row["alpha"] for row in rows],
+        [row["mae_mean_nm_mean"] for row in rows],
+        yerr=[row["mae_mean_nm_std"] for row in rows],
+        marker="o",
+        capsize=4,
+    )
+    plt.xscale("symlog", linthresh=1e-6)
+    plt.xlabel("alpha")
+    plt.ylabel("共享厚度平均 MAE (nm)")
+    plt.title("关键 alpha 重复实验")
     plt.tight_layout()
     plt.savefig(output_path, dpi=200)
     plt.close()
@@ -470,6 +532,107 @@ def run_alpha_sweep(args, num_periods):
     write_csv(results_dir / f"alpha_sweep_periods_{num_periods}.csv", rows, fieldnames)
     plot_alpha_sweep(rows, results_dir / f"alpha_sweep_periods_{num_periods}.png")
     return rows
+
+
+def run_key_alpha_repeats(args, num_periods):
+    """对少量关键 alpha 重复训练，检查 alpha=1e-4 是否稳定。"""
+    results_dir = Path(args.results_dir)
+    data = generate_dataset(args, num_periods)
+    period_dir = results_dir / f"periods_{num_periods}"
+    models_dir = period_dir / "key_alpha_repeat_models"
+    loss_dir = period_dir / "key_alpha_repeat_loss_logs"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    raw_rows = []
+
+    print(f"\n[key alpha repeats] N={num_periods}, 膜层数={data['num_layers']}, repeats={args.repeats}")
+    for alpha in args.key_alphas:
+        for repeat in range(args.repeats):
+            print(f"[key alpha repeats] N={num_periods}, alpha={alpha:g}, repeat={repeat + 1}/{args.repeats}")
+            model_path = models_dir / f"pinn_alpha_{alpha_tag(alpha)}_repeat_{repeat}.pt"
+            train_time = 0.0
+            if args.retrain or not model_path.exists():
+                train_time = train_model(
+                    args,
+                    data,
+                    model_path,
+                    alpha,
+                    args.seed + num_periods * 1000 + repeat * 100 + int(alpha * 1_000_000),
+                    loss_log_dir=loss_dir,
+                    loss_log_prefix=f"pinn_alpha_{alpha_tag(alpha)}_repeat_{repeat}_loss_components",
+                )
+            metrics = evaluate_model(args, data, model_path)
+            raw_rows.append(
+                {
+                    "num_periods": num_periods,
+                    "num_layers": data["num_layers"],
+                    "alpha": alpha,
+                    "repeat": repeat,
+                    "warmup_epochs": args.warmup_epochs,
+                    "mae_sio2_shared_nm": metrics["mae_sio2_shared_nm"],
+                    "mae_tio2_shared_nm": metrics["mae_tio2_shared_nm"],
+                    "mae_mean_nm": metrics["mae_mean_nm"],
+                    "spectrum_mse": metrics["spectrum_mse"],
+                    "train_time_s": train_time,
+                }
+            )
+
+    raw_fieldnames = [
+        "num_periods",
+        "num_layers",
+        "alpha",
+        "repeat",
+        "warmup_epochs",
+        "mae_sio2_shared_nm",
+        "mae_tio2_shared_nm",
+        "mae_mean_nm",
+        "spectrum_mse",
+        "train_time_s",
+    ]
+    write_csv(results_dir / f"key_alpha_repeats_periods_{num_periods}_raw.csv", raw_rows, raw_fieldnames)
+
+    summary_rows = []
+    for alpha in args.key_alphas:
+        sub = [row for row in raw_rows if row["alpha"] == alpha]
+        sio2_mean, sio2_std = mean_std([row["mae_sio2_shared_nm"] for row in sub])
+        tio2_mean, tio2_std = mean_std([row["mae_tio2_shared_nm"] for row in sub])
+        mean_mae, std_mae = mean_std([row["mae_mean_nm"] for row in sub])
+        mse_mean, mse_std = mean_std([row["spectrum_mse"] for row in sub])
+        summary_rows.append(
+            {
+                "num_periods": num_periods,
+                "num_layers": data["num_layers"],
+                "alpha": alpha,
+                "repeats": args.repeats,
+                "warmup_epochs": args.warmup_epochs,
+                "mae_sio2_shared_nm_mean": sio2_mean,
+                "mae_sio2_shared_nm_std": sio2_std,
+                "mae_tio2_shared_nm_mean": tio2_mean,
+                "mae_tio2_shared_nm_std": tio2_std,
+                "mae_mean_nm_mean": mean_mae,
+                "mae_mean_nm_std": std_mae,
+                "spectrum_mse_mean": mse_mean,
+                "spectrum_mse_std": mse_std,
+            }
+        )
+
+    summary_fieldnames = [
+        "num_periods",
+        "num_layers",
+        "alpha",
+        "repeats",
+        "warmup_epochs",
+        "mae_sio2_shared_nm_mean",
+        "mae_sio2_shared_nm_std",
+        "mae_tio2_shared_nm_mean",
+        "mae_tio2_shared_nm_std",
+        "mae_mean_nm_mean",
+        "mae_mean_nm_std",
+        "spectrum_mse_mean",
+        "spectrum_mse_std",
+    ]
+    write_csv(results_dir / f"key_alpha_repeats_periods_{num_periods}_mean_std.csv", summary_rows, summary_fieldnames)
+    plot_key_alpha_repeats(summary_rows, results_dir / f"key_alpha_repeats_periods_{num_periods}_mean_std.png")
+    return raw_rows, summary_rows
 
 
 def run_period(args, num_periods, make_detail_plots=False):
@@ -564,6 +727,10 @@ def main():
     parser.add_argument("--run-alpha-sweep", action="store_true", help="运行周期共享厚度 alpha sweep 诊断实验。")
     parser.add_argument("--sweep-periods", type=parse_int_list, default=parse_int_list("5,10"))
     parser.add_argument("--sweep-alphas", type=parse_float_list, default=parse_float_list("0,1e-6,1e-5,1e-4,1e-3,1e-2,1e-1,1"))
+    parser.add_argument("--run-key-alpha-repeats", action="store_true", help="运行关键 alpha 重复实验。")
+    parser.add_argument("--repeat-periods", type=parse_int_list, default=parse_int_list("10"))
+    parser.add_argument("--key-alphas", type=parse_float_list, default=parse_float_list("0,1e-5,1e-4,1e-3"))
+    parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--noise-levels", type=parse_float_list, default=parse_float_list("0,0.01,0.03,0.05,0.10"))
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--retrain", action="store_true")
@@ -580,28 +747,37 @@ def main():
     results_dir = Path(args.results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
 
-    completed = {}
-    completed[args.num_periods] = run_period(args, args.num_periods, make_detail_plots=True)
+    if args.run_key_alpha_repeats:
+        for num_periods in args.repeat_periods:
+            run_key_alpha_repeats(args, num_periods)
+        print("阶段 4 关键 alpha 重复实验完成")
+        print(f"结果目录: {results_dir}")
+        return
 
     scaling_rows = []
     for num_periods in args.scaling_periods:
-        rows = completed[num_periods] if num_periods in completed else run_period(args, num_periods, make_detail_plots=False)
-        completed[num_periods] = rows
+        rows = run_period(args, num_periods, make_detail_plots=True)
         scaling_rows.extend(rows)
 
-    fieldnames = [
+    summary_rows = make_period_summary_rows(scaling_rows, args.warmup_epochs)
+    summary_fieldnames = [
         "num_periods",
         "num_layers",
-        "model",
         "alpha",
-        "mae_sio2_shared_nm",
-        "mae_tio2_shared_nm",
-        "mae_mean_nm",
-        "spectrum_mse",
-        "train_time_s",
+        "warmup_epochs",
+        "nn_mae_sio2_shared_nm",
+        "nn_mae_tio2_shared_nm",
+        "nn_mae_mean_nm",
+        "nn_spectrum_mse",
+        "pinn_mae_sio2_shared_nm",
+        "pinn_mae_tio2_shared_nm",
+        "pinn_mae_mean_nm",
+        "pinn_spectrum_mse",
+        "nn_train_time_s",
+        "pinn_train_time_s",
     ]
-    write_csv(results_dir / "period_scaling_metrics.csv", scaling_rows, fieldnames)
-    plot_period_scaling(scaling_rows, results_dir / "period_scaling_mae.png")
+    write_csv(results_dir / "period_scaling_metrics.csv", summary_rows, summary_fieldnames)
+    plot_period_scaling(summary_rows, results_dir / "period_scaling_mae.png")
 
     if args.run_alpha_sweep:
         for num_periods in args.sweep_periods:

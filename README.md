@@ -312,7 +312,7 @@ python src/stage4_multilayer_experiments.py --results-dir results/multilayer --m
 9. 运行阶段 4 版本 A：周期膜共享厚度实验。
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared_alpha1e-4 --material-dir materials --alpha 1e-4 --warmup-epochs 20 --epochs 50 --batch-size 256 --scaling-periods "1,2,5,10,25,50" --retrain
 ```
 
 10. 查看阶段记录和输出图表。
@@ -687,10 +687,21 @@ Air / (SiO2 / TiO2)^N / Si
 
 例如 `N=10` 时，真实结构是 20 层膜，但反演参数仍然只有两个。这是通向 100 层周期膜的版本 A。
 
-推荐运行：
+当前结论需要谨慎表述：
+
+```text
+alpha=1 会导致 PINN 在高周期数下明显退化。
+alpha sweep 显示 N=5 和 N=10 下 alpha=1e-4 表现较好。
+warm-up 后加入光谱损失时 loss 会出现突增，说明物理损失权重需要谨慎设置。
+小 alpha + warm-up 可以缓解 PINN 退化问题，但优势仍需要重复实验确认。
+```
+
+后续周期共享厚度正式实验暂采用 `alpha=1e-4`、`warmup_epochs=20`。
+
+正式周期数递增实验：
 
 ```bash
-python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --retrain
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared_alpha1e-4 --material-dir materials --alpha 1e-4 --warmup-epochs 20 --epochs 50 --batch-size 256 --scaling-periods "1,2,5,10,25,50" --retrain
 ```
 
 如果要排查 PINN 退化问题，建议先检查共享厚度展开是否正确：
@@ -706,7 +717,7 @@ materials = ['SiO2', 'TiO2', 'SiO2', 'TiO2', 'SiO2', 'TiO2']
 thickness_symbols = ['d_sio2', 'd_tio2', 'd_sio2', 'd_tio2', 'd_sio2', 'd_tio2']
 ```
 
-然后可以加入 PINN warm-up，让前 20 个 epoch 只使用厚度损失：
+如果只想单独看 N=10，可以运行：
 
 ```bash
 python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --warmup-epochs 20 --retrain
@@ -734,6 +745,20 @@ results/periodic_shared/alpha_sweep_periods_5.csv
 results/periodic_shared/alpha_sweep_periods_5.png
 results/periodic_shared/alpha_sweep_periods_10.csv
 results/periodic_shared/alpha_sweep_periods_10.png
+```
+
+关键 alpha 重复实验，用于确认 `alpha=1e-4` 是否稳定：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared_key_alpha_repeats --material-dir materials --run-key-alpha-repeats --repeat-periods "10" --key-alphas "0,1e-5,1e-4,1e-3" --repeats 3 --warmup-epochs 20 --epochs 50 --batch-size 256 --retrain
+```
+
+输出：
+
+```text
+results/periodic_shared_key_alpha_repeats/key_alpha_repeats_periods_10_raw.csv
+results/periodic_shared_key_alpha_repeats/key_alpha_repeats_periods_10_mean_std.csv
+results/periodic_shared_key_alpha_repeats/key_alpha_repeats_periods_10_mean_std.png
 ```
 
 如果只是检查流程：

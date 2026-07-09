@@ -574,6 +574,22 @@ num_periods = 1, 2, 5, 10, 25, 50
 
 当前周期共享厚度实验中，普通 NN 在较大周期数下仍能保持较低 MAE，但 `alpha=1` 的 PINN 从中等周期数开始退化，说明需要优先排查训练策略和物理损失权重，而不是继续扩展新结构。
 
+当前 alpha sweep + warm-up 结果显示：
+
+```text
+1. N=5 时 alpha=1e-4 的平均 MAE 较低，约 8.51 nm
+2. N=10 时 alpha=1e-4 的平均 MAE 较低，约 10.62 nm
+3. alpha=1e-1 和 alpha=1 会明显变差
+4. warm-up 后加入光谱损失时 loss 会突增，说明物理损失权重过大时会干扰厚度预测
+```
+
+严谨结论：
+
+```text
+小 alpha + warm-up 可以缓解 PINN 退化问题，但优势仍需要重复实验确认。
+不要写成 PINN 全面优于 NN。
+```
+
 排查项：
 
 ```text
@@ -602,6 +618,12 @@ warm-up 实验命令：
 python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared --material-dir materials --num-periods 10 --epochs 50 --batch-size 256 --warmup-epochs 20 --retrain
 ```
 
+正式周期数递增实验暂采用 `alpha=1e-4`、`warmup_epochs=20`：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared_alpha1e-4 --material-dir materials --alpha 1e-4 --warmup-epochs 20 --epochs 50 --batch-size 256 --scaling-periods "1,2,5,10,25,50" --retrain
+```
+
 alpha sweep 命令：
 
 ```bash
@@ -617,6 +639,20 @@ results/periodic_shared/alpha_sweep_periods_5.csv
 results/periodic_shared/alpha_sweep_periods_5.png
 results/periodic_shared/alpha_sweep_periods_10.csv
 results/periodic_shared/alpha_sweep_periods_10.png
+```
+
+关键 alpha 重复实验命令：
+
+```bash
+python src/stage4_periodic_shared_experiments.py --results-dir results/periodic_shared_key_alpha_repeats --material-dir materials --run-key-alpha-repeats --repeat-periods "10" --key-alphas "0,1e-5,1e-4,1e-3" --repeats 3 --warmup-epochs 20 --epochs 50 --batch-size 256 --retrain
+```
+
+关键 alpha 重复实验输出：
+
+```text
+results/periodic_shared_key_alpha_repeats/key_alpha_repeats_periods_10_raw.csv
+results/periodic_shared_key_alpha_repeats/key_alpha_repeats_periods_10_mean_std.csv
+results/periodic_shared_key_alpha_repeats/key_alpha_repeats_periods_10_mean_std.png
 ```
 
 ## 当前存在的问题
