@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
 
-from materials import default_material_dir, load_material_nk, split_complex_nk
+from materials import MATERIAL_FILE_MAP, default_material_dir, get_k_clamp_events, load_material_nk, reset_k_clamp_events, split_complex_nk
 from tmm import default_wavelength
 from tmm_multilayer import air_sio2_tio2_si_reflectance
 from tmm_multilayer import air_sio2_tio2_si_reflectance_dispersion
@@ -49,9 +49,17 @@ def generate_multilayer_dataset(
         if use_material_files:
             # 正式实验推荐走这里：从 materials 文件夹读取 n/k 表，再插值到 400-900 nm 的 512 个波长点。
             material_dir = Path(material_dir) if material_dir is not None else default_material_dir()
+            reset_k_clamp_events()
+            print("Material source: using materials/*.txt n/k files.")
+            print("Constant fallback: False")
+            print(f"wavelength range: {float(wavelength.min()):g}-{float(wavelength.max()):g} nm")
+            print("interpolation method: cubic")
+            for name in ["SiO2", "TiO2-Rutile", "Si"]:
+                print(f"material file {name}: {material_dir / MATERIAL_FILE_MAP[name]}")
             nk_sio2 = split_complex_nk(load_material_nk("SiO2", wavelength, material_dir))
             nk_tio2 = split_complex_nk(load_material_nk("TiO2-Rutile", wavelength, material_dir))
             nk_si = split_complex_nk(load_material_nk("Si", wavelength, material_dir))
+            print(f"k clamp occurred: {bool(get_k_clamp_events())}")
             spectra = air_sio2_tio2_si_reflectance_dispersion(
                 wavelength,
                 torch.from_numpy(thickness),
@@ -61,6 +69,7 @@ def generate_multilayer_dataset(
             ).cpu().numpy().astype(np.float32)
         else:
             # 快速 demo 走这里：TiO2 使用常数折射率，SiO2 和 Si 使用 tmm_multilayer.py 里的默认值。
+            print("WARNING: using constant refractive index fallback, not material n/k files.")
             spectra = air_sio2_tio2_si_reflectance(
                 wavelength,
                 torch.from_numpy(thickness),

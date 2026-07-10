@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from sklearn.model_selection import train_test_split
 
-from materials import default_material_dir, load_material_nk, split_complex_nk
+from materials import MATERIAL_FILE_MAP, default_material_dir, get_k_clamp_events, load_material_nk, reset_k_clamp_events, split_complex_nk
 from tmm import default_wavelength, single_layer_reflectance
 from tmm import single_layer_reflectance_dispersion
 
@@ -47,8 +47,16 @@ def generate_dataset(
     with torch.no_grad():
         if use_material_files:
             material_dir = Path(material_dir) if material_dir is not None else default_material_dir()
+            reset_k_clamp_events()
+            print("Material source: using materials/*.txt n/k files.")
+            print("Constant fallback: False")
+            print(f"wavelength range: {float(wavelength.min()):g}-{float(wavelength.max()):g} nm")
+            print("interpolation method: cubic")
+            for name in ["SiO2", "Si"]:
+                print(f"material file {name}: {material_dir / MATERIAL_FILE_MAP[name]}")
             n_sio2, k_sio2 = split_complex_nk(load_material_nk("SiO2", wavelength, material_dir))
             n_si, k_si = split_complex_nk(load_material_nk("Si", wavelength, material_dir))
+            print(f"k clamp occurred: {bool(get_k_clamp_events())}")
             spectra = single_layer_reflectance_dispersion(
                 wavelength,
                 torch.from_numpy(thickness),
@@ -58,6 +66,7 @@ def generate_dataset(
                 k_si,
             ).cpu().numpy().astype(np.float32)
         else:
+            print("WARNING: using constant refractive index fallback, not material n/k files.")
             spectra = single_layer_reflectance(wavelength, torch.from_numpy(thickness)).cpu().numpy().astype(np.float32)
 
     if noise_level > 0:

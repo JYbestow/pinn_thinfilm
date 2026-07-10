@@ -27,6 +27,8 @@ MATERIAL_FILE_MAP = {
     "TiO2-Rutile": "TiO2-Rutile.txt",
 }
 
+K_CLAMP_EVENTS = []
+
 
 def project_root():
     """返回仓库根目录。"""
@@ -36,6 +38,14 @@ def project_root():
 def default_material_dir():
     """默认材料目录：仓库内部的 materials 文件夹。"""
     return project_root() / "materials"
+
+
+def reset_k_clamp_events():
+    K_CLAMP_EVENTS.clear()
+
+
+def get_k_clamp_events():
+    return list(K_CLAMP_EVENTS)
 
 
 def load_nk_table(path):
@@ -67,7 +77,7 @@ def _prepare_wavelength(wavelength):
     return np.asarray(wavelength, dtype=np.float32), None
 
 
-def _interpolate_table(path, wavelength, method="cubic"):
+def _interpolate_table(path, wavelength, method="cubic", material_name=None):
     """把材料表插值到目标波长网格上，返回 n_tensor, k_tensor。"""
     wavelength_np, device = _prepare_wavelength(wavelength)
     wl, n, k = load_nk_table(path)
@@ -92,6 +102,27 @@ def _interpolate_table(path, wavelength, method="cubic"):
         k_interp = np.interp(wavelength_np, wl, k).astype(np.float32)
     else:
         raise ValueError(f"未知插值方法: {method}")
+
+    min_k = float(np.nanmin(k_interp))
+    if min_k < 0.0:
+        event = {
+            "material_name": material_name or Path(path).stem,
+            "path": str(Path(path)),
+            "min_k_before_clamp": min_k,
+            "wavelength_min_nm": float(wavelength_np.min()),
+            "wavelength_max_nm": float(wavelength_np.max()),
+            "interpolation_method": method,
+        }
+        K_CLAMP_EVENTS.append(event)
+        if min_k < -1e-8:
+            warnings.warn(
+                "Material k was negative after interpolation and has been clamped to non-negative values: "
+                f"material={event['material_name']}, min_k={min_k:.6g}, "
+                f"wavelength_range={event['wavelength_min_nm']:.1f}-{event['wavelength_max_nm']:.1f} nm",
+                UserWarning,
+                stacklevel=2,
+            )
+        k_interp = np.clip(k_interp, 0.0, None).astype(np.float32)
 
     n_tensor = torch.from_numpy(n_interp)
     k_tensor = torch.from_numpy(k_interp)
@@ -123,7 +154,7 @@ def load_material_nk(material_name, wavelength_grid, material_dir="materials", m
 
     material_dir = Path(material_dir)
     path = material_dir / MATERIAL_FILE_MAP[material_name]
-    n, k = _interpolate_table(path, wavelength_grid, method=method)
+    n, k = _interpolate_table(path, wavelength_grid, method=method, material_name=material_name)
     return n.to(torch.complex64) + 1.0j * k.to(torch.complex64)
 
 

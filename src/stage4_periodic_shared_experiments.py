@@ -492,6 +492,52 @@ def plot_key_alpha_repeats(rows, output_path):
     plt.close()
 
 
+def plot_period_repeats(rows, output_path):
+    """画关键周期数重复实验：不同 N 下 alpha=0 和 alpha>0 的误差棒对比。"""
+    periods = sorted({row["num_periods"] for row in rows})
+    alphas = sorted({row["alpha"] for row in rows})
+    x = np.arange(len(periods))
+    width = 0.8 / max(len(alphas), 1)
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    for idx, alpha in enumerate(alphas):
+        sub_by_period = {row["num_periods"]: row for row in rows if row["alpha"] == alpha}
+        offset = (idx - (len(alphas) - 1) / 2) * width
+        label = f"alpha={alpha:g}"
+        axes[0].bar(
+            x + offset,
+            [sub_by_period[p]["mae_mean_nm_mean"] for p in periods],
+            width=width,
+            yerr=[sub_by_period[p]["mae_mean_nm_std"] for p in periods],
+            capsize=4,
+            label=label,
+        )
+        axes[1].bar(
+            x + offset,
+            [sub_by_period[p]["spectrum_mse_mean"] for p in periods],
+            width=width,
+            yerr=[sub_by_period[p]["spectrum_mse_std"] for p in periods],
+            capsize=4,
+            label=label,
+        )
+
+    axes[0].set_xlabel("周期数 N")
+    axes[0].set_ylabel("共享厚度平均 MAE (nm)")
+    axes[0].set_title("关键周期数重复实验：平均 MAE")
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels(periods)
+    axes[0].legend()
+    axes[1].set_xlabel("周期数 N")
+    axes[1].set_ylabel("光谱 MSE")
+    axes[1].set_title("关键周期数重复实验：光谱 MSE")
+    axes[1].set_xticks(x)
+    axes[1].set_xticklabels(periods)
+    axes[1].legend()
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=200)
+    plt.close()
+
+
 def run_alpha_sweep(args, num_periods):
     """对指定周期数运行 PINN alpha sweep，用于排查 alpha=1 退化问题。"""
     data = generate_dataset(args, num_periods)
@@ -535,7 +581,7 @@ def run_alpha_sweep(args, num_periods):
 
 
 def run_key_alpha_repeats(args, num_periods):
-    """对少量关键 alpha 重复训练，检查 alpha=1e-4 是否稳定。"""
+    """对少量关键 alpha 重复训练，比较不同物理损失权重的稳定性。"""
     results_dir = Path(args.results_dir)
     data = generate_dataset(args, num_periods)
     period_dir = results_dir / f"periods_{num_periods}"
@@ -635,6 +681,117 @@ def run_key_alpha_repeats(args, num_periods):
     return raw_rows, summary_rows
 
 
+def run_period_repeats(args):
+    """对多个关键周期数重复训练，比较 alpha=0 baseline 和候选 PINN alpha。"""
+    results_dir = Path(args.results_dir)
+    raw_rows = []
+
+    for num_periods in args.repeat_periods:
+        data = generate_dataset(args, num_periods)
+        period_dir = results_dir / f"periods_{num_periods}"
+        models_dir = period_dir / "period_repeat_models"
+        loss_dir = period_dir / "period_repeat_loss_logs"
+        models_dir.mkdir(parents=True, exist_ok=True)
+
+        print(f"\n[period repeats] N={num_periods}, 膜层数={data['num_layers']}, repeats={args.repeats}")
+        for alpha in args.repeat_alphas:
+            for repeat in range(args.repeats):
+                print(f"[period repeats] N={num_periods}, alpha={alpha:g}, repeat={repeat + 1}/{args.repeats}")
+                model_path = models_dir / f"pinn_alpha_{alpha_tag(alpha)}_repeat_{repeat}.pt"
+                train_time = 0.0
+                if args.retrain or not model_path.exists():
+                    train_time = train_model(
+                        args,
+                        data,
+                        model_path,
+                        alpha,
+                        args.seed + num_periods * 1000 + repeat * 100 + int(alpha * 1_000_000),
+                        loss_log_dir=loss_dir,
+                        loss_log_prefix=f"pinn_alpha_{alpha_tag(alpha)}_repeat_{repeat}_loss_components",
+                    )
+                metrics = evaluate_model(args, data, model_path)
+                raw_rows.append(
+                    {
+                        "num_periods": num_periods,
+                        "num_layers": data["num_layers"],
+                        "alpha": alpha,
+                        "repeat": repeat,
+                        "warmup_epochs": args.warmup_epochs,
+                        "mae_sio2_shared_nm": metrics["mae_sio2_shared_nm"],
+                        "mae_tio2_shared_nm": metrics["mae_tio2_shared_nm"],
+                        "mae_mean_nm": metrics["mae_mean_nm"],
+                        "spectrum_mse": metrics["spectrum_mse"],
+                        "train_time_s": train_time,
+                    }
+                )
+
+    raw_fieldnames = [
+        "num_periods",
+        "num_layers",
+        "alpha",
+        "repeat",
+        "warmup_epochs",
+        "mae_sio2_shared_nm",
+        "mae_tio2_shared_nm",
+        "mae_mean_nm",
+        "spectrum_mse",
+        "train_time_s",
+    ]
+    write_csv(results_dir / "period_repeats_raw.csv", raw_rows, raw_fieldnames)
+
+    summary_rows = []
+    for num_periods in args.repeat_periods:
+        for alpha in args.repeat_alphas:
+            sub = [row for row in raw_rows if row["num_periods"] == num_periods and row["alpha"] == alpha]
+            if not sub:
+                continue
+            sio2_mean, sio2_std = mean_std([row["mae_sio2_shared_nm"] for row in sub])
+            tio2_mean, tio2_std = mean_std([row["mae_tio2_shared_nm"] for row in sub])
+            mean_mae, std_mae = mean_std([row["mae_mean_nm"] for row in sub])
+            mse_mean, mse_std = mean_std([row["spectrum_mse"] for row in sub])
+            time_mean, time_std = mean_std([row["train_time_s"] for row in sub])
+            summary_rows.append(
+                {
+                    "num_periods": num_periods,
+                    "num_layers": 2 * num_periods,
+                    "alpha": alpha,
+                    "repeats": args.repeats,
+                    "warmup_epochs": args.warmup_epochs,
+                    "mae_sio2_shared_nm_mean": sio2_mean,
+                    "mae_sio2_shared_nm_std": sio2_std,
+                    "mae_tio2_shared_nm_mean": tio2_mean,
+                    "mae_tio2_shared_nm_std": tio2_std,
+                    "mae_mean_nm_mean": mean_mae,
+                    "mae_mean_nm_std": std_mae,
+                    "spectrum_mse_mean": mse_mean,
+                    "spectrum_mse_std": mse_std,
+                    "train_time_s_mean": time_mean,
+                    "train_time_s_std": time_std,
+                }
+            )
+
+    summary_fieldnames = [
+        "num_periods",
+        "num_layers",
+        "alpha",
+        "repeats",
+        "warmup_epochs",
+        "mae_sio2_shared_nm_mean",
+        "mae_sio2_shared_nm_std",
+        "mae_tio2_shared_nm_mean",
+        "mae_tio2_shared_nm_std",
+        "mae_mean_nm_mean",
+        "mae_mean_nm_std",
+        "spectrum_mse_mean",
+        "spectrum_mse_std",
+        "train_time_s_mean",
+        "train_time_s_std",
+    ]
+    write_csv(results_dir / "period_repeats_mean_std.csv", summary_rows, summary_fieldnames)
+    plot_period_repeats(summary_rows, results_dir / "period_repeats_mean_std.png")
+    return raw_rows, summary_rows
+
+
 def run_period(args, num_periods, make_detail_plots=False):
     """运行某个周期数下的 NN/PINN 对比。"""
     data = generate_dataset(args, num_periods)
@@ -722,14 +879,16 @@ def main():
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--sim-batch-size", type=int, default=1024)
     parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--alpha", type=float, default=1.0)
-    parser.add_argument("--warmup-epochs", type=int, default=0, help="PINN 前若干 epoch 只使用厚度损失。")
+    parser.add_argument("--alpha", type=float, default=1.0, help="PINN 光谱重构损失权重；alpha=0 等价于不加入物理损失的 baseline，alpha>0 表示 PINN。")
+    parser.add_argument("--warmup-epochs", type=int, default=0, help="PINN 前若干 epoch 只使用厚度损失，之后再加入 alpha * 光谱重构损失。")
     parser.add_argument("--run-alpha-sweep", action="store_true", help="运行周期共享厚度 alpha sweep 诊断实验。")
     parser.add_argument("--sweep-periods", type=parse_int_list, default=parse_int_list("5,10"))
     parser.add_argument("--sweep-alphas", type=parse_float_list, default=parse_float_list("0,1e-6,1e-5,1e-4,1e-3,1e-2,1e-1,1"))
     parser.add_argument("--run-key-alpha-repeats", action="store_true", help="运行关键 alpha 重复实验。")
     parser.add_argument("--repeat-periods", type=parse_int_list, default=parse_int_list("10"))
     parser.add_argument("--key-alphas", type=parse_float_list, default=parse_float_list("0,1e-5,1e-4,1e-3"))
+    parser.add_argument("--run-period-repeats", action="store_true", help="运行关键周期数重复实验，比较 repeat-alphas 中的 alpha。")
+    parser.add_argument("--repeat-alphas", type=parse_float_list, default=parse_float_list("0,1e-3"))
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--noise-levels", type=parse_float_list, default=parse_float_list("0,0.01,0.03,0.05,0.10"))
     parser.add_argument("--seed", type=int, default=42)
@@ -751,6 +910,12 @@ def main():
         for num_periods in args.repeat_periods:
             run_key_alpha_repeats(args, num_periods)
         print("阶段 4 关键 alpha 重复实验完成")
+        print(f"结果目录: {results_dir}")
+        return
+
+    if args.run_period_repeats:
+        run_period_repeats(args)
+        print("阶段 4B 关键周期数重复实验完成")
         print(f"结果目录: {results_dir}")
         return
 
