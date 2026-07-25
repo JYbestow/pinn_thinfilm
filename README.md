@@ -227,8 +227,13 @@ local CNN 的逐层 MAE 为 `0.63 / 8.87 / 41.96 / 18.16 / 45.59 nm`。局部网
 | Stage 20 | 宽膜厚范围 | 采样和全局逆映射边界研究 |
 | **Stage 21** | **`[10,50) nm` formal alignment** | **当前课题对齐 benchmark** |
 | Stage 22–37 | 层数、分辨率、多解、校准、波长选择与辅助训练 | 解释 20 层单光谱任务的能力边界 |
-| Kim 2020 复现（独立对照） | 两层 CNN 初值 + 有界 LM | 验证论文式“CNN 缩小物理搜索范围”的方法流程；不等同实测复现 |
-| Five-layer（独立支线） | 局部 CNN、TMM 多候选与门控 | 探索局部网络和候选输出；不编号为 Stage5，不替代 20 层 benchmark |
+| Stage 38 | Physics-Tandem、cINN 与 Jacobian 多解分析 | 独立补充实验，强化多解性证据 |
+| Stage 39–39A | 骨干架构审计与过拟合修复 | 冻结数据 pilot；结论为不替换主线 CNN |
+| Stage 40 | 文献引导的结构先验 | 探索文献启发的网络结构 |
+| Stage 41–42 | ResU-Net 对照 / 架构候选筛选 / 标称厚度偏差 | 最终架构探索与偏差分析 |
+| **final_unified** | **40–160 nm、2048点、3-seed 统一主线** | **终局 benchmark + bootstrap + 6/10/20 层扫描** |
+| Kim 2020 复现（独立对照） | 两层 CNN 初值 + 有界 LM | 验证论文式”CNN 缩小物理搜索范围”的方法流程 |
+| Five-layer（独立支线） | 局部 CNN、TMM 多候选与门控 | 探索局部网络和候选输出 |
 
 详细实验过程、数值、命令和结果索引见 [`docs/PROJECT_LOG.md`](docs/PROJECT_LOG.md)。
 
@@ -238,16 +243,29 @@ local CNN 的逐层 MAE 为 `0.63 / 8.87 / 41.96 / 18.16 / 45.59 nm`。局部网
 
 ```text
 pinn_thinfilm/
-├─ materials/                 # SiO2、TiO2、Si 的 n/k 数据
-├─ data/                      # 训练、验证和测试数据，通常不提交
-├─ docs/
-│  ├─ PROJECT_LOG.md          # 完整阶段记录
-│  └─ CODE_WALKTHROUGH.md
-├─ results/                   # 正式结果、checkpoint 和报告
-├─ results_smoke/             # 冒烟测试结果
-├─ src/                       # TMM、网络、Stage 1–38 脚本及 five_layer 辅助分支
-└─ README.md
+├─ README.md                   # 本文件：课题边界、任务定义、关键结果
+├─ .gitignore
+├─ materials/                  # SiO2、TiO2、Si 的 n/k 数据
+├─ data/                       # 训练/验证/测试数据（不提交）
+├─ configs/                    # Stage38–40 及 final_unified 实验配置文件
+├─ src/                        # 全部实验脚本（Stage 1–42、five_layer、Kim2020复现）
+├─ scripts/                    # 运行脚本（.ps1 / .cmd）
+├─ docs/                       # 项目文档
+│  ├─ PROJECT_LOG.md           # 完整阶段记录
+│  ├─ PROJECT_FILE_GUIDE.md    # 文件导航指南
+│  └─ EXPERIMENT_CATALOG.md    # 实验目录与阶段结论索引
+├─ reports/                    # Stage38–39A 及 final_unified 实验报告
+├─ results/                    # 正式实验结果、checkpoint 和图表
+├─ paper/                      # 参考文献 PDF
+├─ tests/                      # Stage39A 固定子集回归测试
+├─ five_layer_40_160_portable/ # 五层便携实验包
+├─ five_layer_b6_only_portable_v1/       # B6架构便携实验包
+├─ five_layer_sin_defect_b6lr_portable_v1/ # SiN缺陷便携实验包
+├─ ten_layer_b6_sharded_10m_portable_v1/  # 十层10M样本便携实验包
+└─ 10layer_10M_experiment_extracted/     # 十层10M实验解压版
 ```
+
+> 便携实验包子目录中的 `data_cache_*/`、`results/`、`_smoke_*/`、`_audit_*/` 和 `*.zip` 均被 `.gitignore` 排除，不在仓库中。
 
 ---
 
