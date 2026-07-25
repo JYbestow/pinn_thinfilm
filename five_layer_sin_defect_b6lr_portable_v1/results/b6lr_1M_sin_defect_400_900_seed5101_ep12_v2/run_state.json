@@ -1,6 +1,0 @@
-{
-  "time_utc": "2026-07-22T15:59:34.404714+00:00",
-  "status": "failed",
-  "phase": "failed",
-  "error": "RuntimeError('结果目录已有训练文件；请用 --resume，或选择新的 --results-dir。')"
-}

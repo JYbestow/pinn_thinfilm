@@ -1,9 +1,0 @@
-{
-  "type": "post_stage_cosine_finetune",
-  "first_stage_epochs": 12,
-  "continuation_epochs": 6,
-  "total_epochs": 18,
-  "continuation_start_lr": 1e-05,
-  "continuation_end_lr": 1e-06,
-  "selection": "minimum validation thickness MAE across both stages"
-}

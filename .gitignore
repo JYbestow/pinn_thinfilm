@@ -56,6 +56,10 @@ tmp/
 # Portable experiment cache/audit dirs
 _smoke_*/
 _audit_*/
+*_cache*/
+
+# Matplotlib/runtime cache and logs
+.cache/
 *.log
 
 # Matplotlib/runtime cache and logs

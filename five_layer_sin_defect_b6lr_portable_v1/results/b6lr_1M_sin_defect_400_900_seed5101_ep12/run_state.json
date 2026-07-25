@@ -1,6 +1,0 @@
-{
-  "time_utc": "2026-07-22T11:12:46.507498+00:00",
-  "status": "running",
-  "phase": "preparing_data",
-  "device": "cuda"
-}
