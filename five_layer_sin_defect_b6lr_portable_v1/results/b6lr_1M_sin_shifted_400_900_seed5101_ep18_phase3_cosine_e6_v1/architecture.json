@@ -1,0 +1,40 @@
+{
+  "model": "b6_gated_fpn",
+  "model_label": "B6 零初始化门控 FPN CNN",
+  "parameters": 3110648,
+  "input": [
+    "batch",
+    2,
+    2048
+  ],
+  "output": [
+    "batch",
+    5
+  ],
+  "stage_shapes_for_batch_2": {
+    "stage1": [
+      2,
+      48,
+      1024
+    ],
+    "stage2": [
+      2,
+      72,
+      512
+    ],
+    "stage3": [
+      2,
+      112,
+      256
+    ],
+    "stage4": [
+      2,
+      160,
+      256
+    ],
+    "pooled_feature": [
+      2,
+      3960
+    ]
+  }
+}

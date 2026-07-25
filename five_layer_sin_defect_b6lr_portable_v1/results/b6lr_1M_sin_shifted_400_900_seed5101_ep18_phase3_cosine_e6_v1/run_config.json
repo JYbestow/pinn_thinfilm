@@ -1,0 +1,92 @@
+{
+  "code_version": "five-layer-sin-defect-b6lr-portable-v1",
+  "model": "b6_gated_fpn",
+  "stack": "sin_shifted_defect",
+  "layer_materials": [
+    "SiO2",
+    "TiO2",
+    "SiO2",
+    "Si3N4",
+    "TiO2"
+  ],
+  "model_label": "B6 零初始化门控 FPN CNN",
+  "model_description": "在 B4-W 四级投影后加入三个受限、零初始化的自顶向下融合门；零门时输出严格退化为 B4-W。",
+  "model_parameters": 3110648,
+  "train_size": 1000000,
+  "validation_size": 5000,
+  "test_size": 10000,
+  "external_size": 5000,
+  "epochs": 12,
+  "microbatch": 256,
+  "gradient_accumulation": 2,
+  "effective_optimizer_batch": 512,
+  "optimizer": "AdamW",
+  "learning_rate": 0.001,
+  "lr_schedule": "cosine_warmup",
+  "weight_decay": 0.0,
+  "loss": "normalized thickness MSE only",
+  "checkpoint_selection": "minimum validation thickness MAE",
+  "num_workers": 0,
+  "data_seed": 5101,
+  "train_seed": 5101,
+  "device": "cuda",
+  "cache_manifest_sha256": "5bcce868fccda2539bd92902f816debab12862abe56dfa0f68be336483e69980",
+  "cache_protocol": {
+    "code_version": "five-layer-sin-defect-b6lr-portable-v1",
+    "task": "Air / SiO2 / TiO2 / SiO2 / Si3N4 / TiO2 / Si",
+    "layers": 5,
+    "layer_materials": [
+      "SiO2",
+      "TiO2",
+      "SiO2",
+      "Si3N4",
+      "TiO2"
+    ],
+    "thickness_sampling": {
+      "distribution": "independent Uniform[40,160)",
+      "min_nm": 40.0,
+      "max_nm_exclusive": 160.0
+    },
+    "wavelength": {
+      "min_nm": 400.0,
+      "max_nm": 900.0,
+      "points": 2048
+    },
+    "counts": {
+      "train": 1000000,
+      "validation": 5000,
+      "test": 10000,
+      "external_clean": 5000
+    },
+    "seed": 5101,
+    "material_manifest": {
+      "interpolation": "CubicSpline separately on n(lambda) and k(lambda)",
+      "complex_index_convention": "n - i*k for positive tabulated extinction coefficient k",
+      "files": {
+        "SiO2": {
+          "path": "SiO2.txt",
+          "sha256": "e2cef6c6e2bd877ebc5c9494ca5f4746dac9455f327f91de1462fae1b34c869a"
+        },
+        "TiO2": {
+          "path": "TiO2-Rutile.txt",
+          "sha256": "52cf06270fc58c50a6f93bc3f62ab616ae00483a2c82c1c4c2a87a462a032e48"
+        },
+        "Si3N4": {
+          "path": "Si3N4_Acuitik.csv",
+          "sha256": "aeb0ea97d94b9d70cbed3e47101ccc73472858ca114b1a9ef9120e9591b2552a",
+          "source_url": "https://www.acuitik.com/refractiveIndex.html",
+          "wavelength_unit_in_source": "um"
+        },
+        "Si": {
+          "path": "Si.txt",
+          "sha256": "604cf6f9cc1dfd3034ceeb0755bcb5c8329191477647fe7d480b42484e50014f"
+        }
+      }
+    },
+    "tmm": {
+      "method": "normal-incidence coherent characteristic matrix",
+      "complex_index_convention": "n - i*k"
+    },
+    "data_policy": "Generate once; training uses nested prefixes of the frozen train split."
+  }
+}

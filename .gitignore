@@ -43,6 +43,20 @@ results/bilayer_analysis/*
 results_*/
 *.pt
 
+# Large reference files (external downloads)
+d2l-zh-pytorch.pdf
+
+# Compressed archives
+*.zip
+*.rar
+
+# Temp files
+tmp/
+
+# Portable experiment cache/audit dirs
+_smoke_*/
+_audit_*/
+*.log
+
 # Matplotlib/runtime cache and logs
 .cache/
-*.log

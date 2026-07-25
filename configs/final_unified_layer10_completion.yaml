@@ -1,0 +1,13 @@
+{
+  "results_dir": "results/final_unified_40_160_v2_completion/layer_count/layers10",
+  "material_dir": "materials",
+  "layers": 10,
+  "thickness_low_nm": 40.0,
+  "thickness_high_nm": 160.0,
+  "wavelength_min_nm": 400.0,
+  "wavelength_max_nm": 900.0,
+  "num_points": 2048,
+  "sizes": {"train": 20000, "validation": 3000, "calibration": 100, "test": 3000, "external_A": 100, "external_B": 100, "external_C": 100},
+  "seeds": {"train": 6301, "validation": 6302, "calibration": 6303, "test": 6304, "external_A": 6305, "external_B": 6306, "external_C": 6307},
+  "batch_candidates": [512,256,128,64], "max_epochs": 20, "min_epochs": 10, "patience": 5, "lr": 0.0003, "weight_decay": 0.0001
+}

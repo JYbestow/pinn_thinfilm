@@ -1,0 +1,11 @@
+{
+  "results_dir": "results/stage39a_overfit_repair",
+  "source_dataset": "results/final_40_160_v1/benchmark_stage13/cache/dataset_layers_20_seed_4101_eab8b68601ecdb23.npz",
+  "source_splits": "results/final_40_160_v1/benchmark_stage13/cache/splits_layers_20_seed_4101_eab8b68601ecdb23.npz",
+  "material_dir": "materials", "layers": 20, "points": 2048,
+  "low_nm": 40.0, "high_nm": 160.0, "batch_size": 64, "pilot_batch_size": 256,
+  "max_epochs": 1000, "single_steps": 2000,
+  "learning_rates": [0.001, 0.0003, 0.0001],
+  "pilot_train": 12000, "pilot_validation": 2000, "pilot_epochs": 20,
+  "device": "cuda", "seed": 0
+}

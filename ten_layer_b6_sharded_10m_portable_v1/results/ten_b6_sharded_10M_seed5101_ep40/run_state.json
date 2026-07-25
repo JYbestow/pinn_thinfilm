@@ -1,0 +1,11 @@
+{
+  "time_utc": "2026-07-24T01:10:21.749610+00:00",
+  "status": "running",
+  "phase": "training",
+  "epoch": 36,
+  "total_epochs": 40,
+  "shard": 2,
+  "shard_pos": "2/10",
+  "batch": "3907/3907",
+  "optimizer_steps": 687808
+}

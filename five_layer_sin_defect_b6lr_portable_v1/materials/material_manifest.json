@@ -1,0 +1,108 @@
+{
+  "database_commit": "ff11b5897ef0754b15d939d921eb6c745693cbd1",
+  "database_dir": "materials\\.refractiveindex_info_db",
+  "wavelength_grid_nm": [
+    430.0,
+    900.0,
+    1024
+  ],
+  "policy": "只使用本地快照；不在导出或训练时自动联网更新；旧材料和旧结果不覆盖。",
+  "materials": {
+    "SiO2_Malitson.txt": {
+      "shelf": "main",
+      "book": "SiO2",
+      "page": "Malitson",
+      "role": "20层体系低折射率层",
+      "valid_wavelength_nm": [
+        210.0,
+        6700.0
+      ],
+      "export_wavelength_nm": [
+        430.0,
+        900.0
+      ],
+      "points": 1024,
+      "sha256": "0dc4e9fed46cd06dbcedf8d7ff116e9dcfad6382543445e84fa1bb407eeaa02c"
+    },
+    "TiO2_Devore_o.txt": {
+      "shelf": "main",
+      "book": "TiO2",
+      "page": "Devore-o",
+      "role": "20层体系高折射率层（rutile ordinary ray）",
+      "valid_wavelength_nm": [
+        430.0,
+        1530.0
+      ],
+      "export_wavelength_nm": [
+        430.0,
+        900.0
+      ],
+      "points": 1024,
+      "sha256": "02097730f15d0338fc11b55859a4417061faa185554f268e49aafc209057406c"
+    },
+    "Si_Green_2008.txt": {
+      "shelf": "main",
+      "book": "Si",
+      "page": "Green-2008",
+      "role": "20层体系基底",
+      "valid_wavelength_nm": [
+        250.0,
+        1450.0
+      ],
+      "export_wavelength_nm": [
+        430.0,
+        900.0
+      ],
+      "points": 1024,
+      "sha256": "33c060bf7a4761a6726b76bb523966da5a142317ab78fc500a752989d9e6e08f"
+    },
+    "Si3N4_Luke.txt": {
+      "shelf": "main",
+      "book": "Si3N4",
+      "page": "Luke",
+      "role": "论文复现中的氮化硅近似材料；实际工艺需另行确认",
+      "valid_wavelength_nm": [
+        310.0,
+        5504.0
+      ],
+      "export_wavelength_nm": [
+        430.0,
+        900.0
+      ],
+      "points": 1024,
+      "sha256": "550bfb8835753f97cc3165e48386cb9c2b7aafc38bf761d654ecf7c4fbcce00b"
+    },
+    "aSi_Franta.txt": {
+      "shelf": "main",
+      "book": "Si",
+      "page": "Franta",
+      "role": "论文复现中的a-Si:H候选材料；实际沉积工艺需另行确认",
+      "valid_wavelength_nm": [
+        138.03799999999998,
+        26915.3
+      ],
+      "export_wavelength_nm": [
+        430.0,
+        900.0
+      ],
+      "points": 1024,
+      "sha256": "aa7659ba0136f52cf9603ea61e28f0aafee4f7daefa27fa8cf81e1cdc95d6101"
+    },
+    "Cu_Johnson.txt": {
+      "shelf": "main",
+      "book": "Cu",
+      "page": "Johnson",
+      "role": "论文复现中的铜基底",
+      "valid_wavelength_nm": [
+        187.9,
+        1937.0
+      ],
+      "export_wavelength_nm": [
+        430.0,
+        900.0
+      ],
+      "points": 1024,
+      "sha256": "cd22635e72c538b0590cf0bd9be1d0bea3ca139ce290ddb81bc6a2e8c8c98359"
+    }
+  }
+}

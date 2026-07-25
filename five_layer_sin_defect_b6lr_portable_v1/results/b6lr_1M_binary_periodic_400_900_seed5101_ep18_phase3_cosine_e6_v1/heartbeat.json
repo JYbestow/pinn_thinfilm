@@ -1,0 +1,9 @@
+{
+  "time_utc": "2026-07-23T14:20:07.734763+00:00",
+  "status": "completed",
+  "phase": "completed",
+  "epoch": 24,
+  "best_epoch": 24,
+  "test_mae_nm": 0.5625119209289551,
+  "external_clean_mae_nm": 0.5696927905082703
+}

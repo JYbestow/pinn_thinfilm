@@ -1,0 +1,5 @@
+# 先按自己显卡和 CUDA 版本安装合适的 PyTorch；其余依赖可由本文件安装。
+torch>=2.1
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.7

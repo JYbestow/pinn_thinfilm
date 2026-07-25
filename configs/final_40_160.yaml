@@ -1,0 +1,41 @@
+project:
+  name: pinn_thinfilm_final_40_160
+  result_dir: results/final_40_160_v1
+  overwrite: false
+  resume: true
+physics:
+  stack: Air/(SiO2/TiO2)^10/Si
+  num_layers: 20
+  thickness_lower_nm: 40.0
+  thickness_upper_nm: 160.0
+  wavelength_lower_nm: 400.0
+  wavelength_upper_nm: 900.0
+  num_wavelengths: 1024
+  reference_num_wavelengths: 4096
+materials:
+  sio2: materials/SiO2.txt
+  tio2: materials/TiO2-Rutile.txt
+  silicon: materials/Si.txt
+  clamp_negative_k: true
+data:
+  train_size: 40000
+  validation_size: 5000
+  calibration_size: 5000
+  test_size: 10000
+  external_size: 5000
+  seeds: {train: 4101, validation: 4102, calibration: 4103, test: 4104, external: [5101, 5102, 5103]}
+training:
+  model_seeds: [0, 1, 2]
+  batch_size: 256
+  fallback_batch_size: 128
+  max_epochs: 30
+  min_epochs: 10
+  patience: 6
+  amp: true
+  device: cuda
+losses:
+  methods: [cnn_nn, pinn_mse, pinn_mse_d1, pinn_multiscale]
+  beta_candidates: [0.0003, 0.001, 0.003]
+runtime:
+  heartbeat_seconds: 60
+  max_total_hours: 36

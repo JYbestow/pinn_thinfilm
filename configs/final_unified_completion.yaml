@@ -1,0 +1,15 @@
+{
+  "source_results_dir": "results/final_unified_40_160_v2",
+  "results_dir": "results/final_unified_40_160_v2_completion",
+  "material_dir": "materials",
+  "device": "cuda:0",
+  "bootstrap_resamples": 10000,
+  "bootstrap_seed": 202601,
+  "sampling_samples": 256,
+  "sampling_points": [1024, 2048, 4096],
+  "noise_sigmas": [0.0, 0.002, 0.005, 0.01],
+  "noise_seeds": {"external_A": 6101, "external_B": 6102, "external_C": 6103},
+  "layer_scan": {"layers": [6, 10, 20], "train": 20000, "validation": 3000, "test": 3000, "seeds": [0, 1], "max_epochs": 20, "patience": 5},
+  "jacobian_samples": 512,
+  "conformal_targets": [0.80, 0.90, 0.95]
+}

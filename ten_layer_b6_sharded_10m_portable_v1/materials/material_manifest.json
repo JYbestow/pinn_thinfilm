@@ -1,0 +1,16 @@
+{
+  "purpose": "Portable five-layer 40-160 nm B4-W experiment material snapshot",
+  "complex_index_convention": "The portable TMM uses n - i*k when the table stores positive extinction coefficient k.",
+  "files": {
+    "SiO2.txt": {
+      "sha256": "e2cef6c6e2bd877ebc5c9494ca5f4746dac9455f327f91de1462fae1b34c869a"
+    },
+    "TiO2-Rutile.txt": {
+      "sha256": "52cf06270fc58c50a6f93bc3f62ab616ae00483a2c82c1c4c2a87a462a032e48"
+    },
+    "Si.txt": {
+      "sha256": "604cf6f9cc1dfd3034ceeb0755bcb5c8329191477647fe7d480b42484e50014f"
+    }
+  },
+  "note": "This manifest fixes the copied file versions only. Consult the original project material documentation before making a source-provenance or measurement-equivalence claim."
+}
